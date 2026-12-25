@@ -147,7 +147,8 @@ export default function AdminStaffPage() {
             <Loader2 className="h-6 w-6 animate-spin text-emerald-700" />
           </div>
         ) : (
-          <table className="w-full text-left text-sm">
+          <div className="mobile-scroll-x">
+            <table className="w-full min-w-[560px] text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
               <tr>
                 <th className="px-4 py-3 font-bold">Name</th>
@@ -191,6 +192,7 @@ export default function AdminStaffPage() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </div>

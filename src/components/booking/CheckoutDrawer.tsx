@@ -296,7 +296,7 @@ function CheckoutDrawerInner({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-[2px]">
-      <div className="flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
+      <div className="mobile-drawer-panel flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
           <h2 className="text-lg font-bold text-slate-900">
             {confirmedBooking
@@ -601,12 +601,12 @@ function CheckoutDrawerInner({
         </div>
 
         {!confirmedBooking && !pendingMockOrder && (
-          <div className="border-t border-slate-100 bg-white px-6 py-4">
+          <div className="safe-bottom border-t border-slate-100 bg-white px-6 pt-4">
             <button
               type="button"
               disabled={loading || (paymentMethod === "PAY_AT_TURF" && quotaReached)}
               onClick={handleConfirm}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="mobile-action-btn flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {!user

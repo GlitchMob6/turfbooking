@@ -296,16 +296,16 @@ export function BookingApp({ initialAvailability }: Props) {
     : 5;
 
   return (
-    <div className="min-h-screen pb-32">
+    <div className="min-h-screen pb-40 sm:pb-32">
       {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-sm">
+      <header className="safe-top sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:px-6">
+          <Link href="/" className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-sm">
               <span className="text-sm font-black tracking-tight">GP</span>
             </div>
-            <div>
-              <span className="block text-base font-bold leading-tight text-slate-900">
+            <div className="min-w-0">
+              <span className="mobile-header-brand block truncate text-base font-bold leading-tight text-slate-900">
                 {availability.settings.brandName}
               </span>
               <span className="hidden items-center gap-1 text-[11px] font-medium text-emerald-700 sm:flex">
@@ -315,10 +315,10 @@ export function BookingApp({ initialAvailability }: Props) {
             </div>
           </Link>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             <Link
               href="/bookings"
-              className="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100"
+              className="whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 sm:px-3 sm:text-sm"
             >
               My Bookings
             </Link>
@@ -362,7 +362,7 @@ export function BookingApp({ initialAvailability }: Props) {
 
       <main className="mx-auto max-w-6xl space-y-6 px-4 pt-6 sm:px-6">
         {/* Hero strip */}
-        <section className="overflow-hidden rounded-3xl border border-emerald-200/70 bg-gradient-to-br from-emerald-50 via-white to-slate-50 p-6 shadow-xs sm:p-8">
+        <section className="mobile-hero-card overflow-hidden rounded-3xl border border-emerald-200/70 bg-gradient-to-br from-emerald-50 via-white to-slate-50 p-6 shadow-xs sm:p-8">
           <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
             <div className="max-w-2xl">
               <div className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-semibold text-emerald-800 shadow-xs ring-1 ring-emerald-200">
@@ -417,7 +417,7 @@ export function BookingApp({ initialAvailability }: Props) {
                   key={d.date}
                   type="button"
                   onClick={() => handleDateChange(d.date)}
-                  className={`flex min-w-[104px] shrink-0 flex-col items-center rounded-2xl border px-3.5 py-2.5 text-center transition ${
+                  className={`mobile-date-pill flex min-w-[104px] shrink-0 flex-col items-center rounded-2xl border px-3.5 py-2.5 text-center transition ${
                     active
                       ? "border-emerald-700 bg-emerald-700 text-white shadow-sm"
                       : "border-slate-200 bg-white text-slate-800 hover:border-emerald-300 hover:bg-emerald-50/40"
@@ -664,7 +664,7 @@ export function BookingApp({ initialAvailability }: Props) {
                       )}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+                    <div className="mobile-slot-grid grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
                       {groupSlots.map(({ slot, idx }) => {
                         const status = currentStatuses[idx] ?? "PAST";
                         const rate = activeTurf.slotRates[idx];
@@ -710,7 +710,7 @@ export function BookingApp({ initialAvailability }: Props) {
                             type="button"
                             disabled={disabled}
                             onClick={() => handleSlotClick(idx)}
-                            className={`relative flex flex-col items-start rounded-xl border px-3 py-2.5 text-left transition ${styleClass}`}
+                            className={`mobile-slot-card relative flex flex-col items-start rounded-xl border px-3 py-2.5 text-left transition ${styleClass}`}
                           >
                             <div className="flex w-full items-center justify-between gap-1">
                               <span className="text-xs font-bold tabular-nums">
@@ -764,8 +764,8 @@ export function BookingApp({ initialAvailability }: Props) {
 
       {/* Sticky Bottom Booking Bar */}
       {selectionSummary && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 shadow-[0_-8px_30px_rgba(15,23,42,0.08)] backdrop-blur-md">
-          <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div className="mobile-sticky-bar fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 shadow-[0_-8px_30px_rgba(15,23,42,0.08)] backdrop-blur-md">
+          <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 pt-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:pb-3.5">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <div>
                 <div className="flex items-center gap-2">

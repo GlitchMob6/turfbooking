@@ -361,11 +361,14 @@ export function FloorBoard({ role }: Props) {
 
       {/* 6-Ground Side-by-Side Matrix */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-        <div className="overflow-x-auto">
+        <div className="border-b border-slate-100 bg-slate-50/70 px-3 py-1.5 text-[11px] font-medium text-slate-500 sm:hidden">
+          Swipe horizontally to view all 6 grounds (A1–C2) →
+        </div>
+        <div className="mobile-scroll-x">
           <table className="w-full min-w-[780px] border-collapse text-left text-xs">
-            <thead className="sticky top-0 z-10 bg-slate-50">
+            <thead className="sticky top-0 z-20 bg-slate-50">
               <tr>
-                <th className="w-24 border-b border-r border-slate-200 px-3 py-3 font-bold text-slate-600">
+                <th className="sticky left-0 z-30 w-24 border-b border-r border-slate-200 bg-slate-50 px-3 py-3 font-bold text-slate-600">
                   Time (IST)
                 </th>
                 {allGrounds.map((g) => (
@@ -390,7 +393,7 @@ export function FloorBoard({ role }: Props) {
 
                 return (
                   <tr key={slot.offsetMinutes} className="hover:bg-slate-50/60">
-                    <td className="border-b border-r border-slate-100 bg-slate-50/40 px-3 py-2 font-semibold text-slate-600 tabular-nums">
+                    <td className="sticky left-0 z-10 border-b border-r border-slate-100 bg-slate-50 px-3 py-2 font-semibold text-slate-600 tabular-nums">
                       {slot.startLabel}
                     </td>
                     {allGrounds.map((g) => {
@@ -476,7 +479,7 @@ export function FloorBoard({ role }: Props) {
       {/* Offline Booking / Block Drawer */}
       {offlineOpen && schedule && (
         <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-[2px]">
-          <div className="flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
+          <div className="mobile-drawer-panel flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
               <h2 className="text-lg font-bold text-slate-900">
                 Mark Offline Booking / Block
@@ -732,8 +735,8 @@ export function FloorBoard({ role }: Props) {
 
       {/* Selected Booking Detail Modal */}
       {selectedAlloc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+        <div className="mobile-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
+          <div className="mobile-modal-sheet w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
             <div className="flex items-start justify-between">
               <div>
                 <div className="flex items-center gap-2">

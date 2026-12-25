@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { APP_CONFIG } from "@/lib/config";
@@ -8,6 +8,14 @@ const inter = Inter({
   variable: "--font-inter",
   display: "swap",
 });
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 5,
+  viewportFit: "cover",
+  themeColor: "#15803d",
+};
 
 export const metadata: Metadata = {
   title: `${APP_CONFIG.brandName} — Cricket Turf Booking`,
