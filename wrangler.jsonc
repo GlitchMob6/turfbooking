@@ -1,9 +1,11 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "greenpitch-turf-booking",
+  "name": "turfbooking",
   "main": "./worker.ts",
   "compatibility_date": "2026-10-01",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
@@ -13,7 +15,9 @@
   },
   // Runs every minute to expire overdue 10-min Razorpay checkout holds
   "triggers": {
-    "crons": ["* * * * *"]
+    "crons": [
+      "* * * * *"
+    ]
   },
   "vars": {
     "NEXT_PUBLIC_BRAND_NAME": "GreenPitch Arena",
