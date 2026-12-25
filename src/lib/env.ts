@@ -25,45 +25,112 @@ const envSchema = z.object({
   TWILIO_FROM_NUMBER: z.string().optional().default(""),
 });
 
-const parsed = envSchema.parse(process.env);
+function readLiveEnv() {
+  return envSchema.parse(process.env);
+}
 
 const DEV_AUTH_SECRET = "dev-only-greenpitch-auth-secret-do-not-use-in-prod-2026";
 const DEV_OTP_PEPPER = "dev-only-greenpitch-otp-pepper-do-not-use-in-prod-2026";
 const DEV_CRON_SECRET = "dev-only-greenpitch-cron-secret-do-not-use-in-prod-2026";
 
 export function getAuthSecret(): string {
-  if (parsed.AUTH_SECRET && parsed.AUTH_SECRET.length >= 24) return parsed.AUTH_SECRET;
-  if (isProd && process.env.DATABASE_URL) {
+  const s = process.env.AUTH_SECRET;
+  if (s && s.length >= 24) return s;
+  if (isProd && (process.env.DATABASE_URL || process.env.CLOUDFLARE_BUILD === "1")) {
     throw new Error("AUTH_SECRET must be set (>= 24 chars) in production.");
   }
   return DEV_AUTH_SECRET;
 }
 
 export function getOtpPepper(): string {
-  if (parsed.OTP_PEPPER && parsed.OTP_PEPPER.length >= 24) return parsed.OTP_PEPPER;
-  if (isProd && process.env.DATABASE_URL) {
+  const s = process.env.OTP_PEPPER;
+  if (s && s.length >= 24) return s;
+  if (isProd && (process.env.DATABASE_URL || process.env.CLOUDFLARE_BUILD === "1")) {
     throw new Error("OTP_PEPPER must be set (>= 24 chars) in production.");
   }
   return DEV_OTP_PEPPER;
 }
 
 export function getCronSecret(): string {
-  if (parsed.CRON_SECRET && parsed.CRON_SECRET.length >= 16) return parsed.CRON_SECRET;
-  if (isProd && process.env.DATABASE_URL) {
+  const s = process.env.CRON_SECRET;
+  if (s && s.length >= 16) return s;
+  if (isProd && (process.env.DATABASE_URL || process.env.CLOUDFLARE_BUILD === "1")) {
     throw new Error("CRON_SECRET must be set (>= 16 chars) in production.");
   }
   return DEV_CRON_SECRET;
 }
 
+/**
+ * Dynamic getters so Cloudflare Workers runtime secrets populated after module load
+ * are always read accurately (while preserving Zod defaults locally).
+ */
 export const env = {
-  ...parsed,
+  get NODE_ENV() {
+    return readLiveEnv().NODE_ENV;
+  },
+  get DATABASE_URL() {
+    return readLiveEnv().DATABASE_URL;
+  },
+  get DATABASE_DIRECT_URL() {
+    return readLiveEnv().DATABASE_DIRECT_URL;
+  },
+  get PGLITE_DATA_DIR() {
+    return readLiveEnv().PGLITE_DATA_DIR;
+  },
+  get NEXT_PUBLIC_APP_URL() {
+    return readLiveEnv().NEXT_PUBLIC_APP_URL;
+  },
+  get UPSTASH_REDIS_REST_URL() {
+    return readLiveEnv().UPSTASH_REDIS_REST_URL;
+  },
+  get UPSTASH_REDIS_REST_TOKEN() {
+    return readLiveEnv().UPSTASH_REDIS_REST_TOKEN;
+  },
+  get RAZORPAY_KEY_ID() {
+    return readLiveEnv().RAZORPAY_KEY_ID;
+  },
+  get RAZORPAY_KEY_SECRET() {
+    return readLiveEnv().RAZORPAY_KEY_SECRET;
+  },
+  get RAZORPAY_WEBHOOK_SECRET() {
+    return readLiveEnv().RAZORPAY_WEBHOOK_SECRET;
+  },
+  get RAZORPAY_MOCK_MODE() {
+    return readLiveEnv().RAZORPAY_MOCK_MODE;
+  },
+  get SMS_PROVIDER() {
+    return readLiveEnv().SMS_PROVIDER;
+  },
+  get MSG91_AUTH_KEY() {
+    return readLiveEnv().MSG91_AUTH_KEY;
+  },
+  get MSG91_TEMPLATE_ID() {
+    return readLiveEnv().MSG91_TEMPLATE_ID;
+  },
+  get TWILIO_ACCOUNT_SID() {
+    return readLiveEnv().TWILIO_ACCOUNT_SID;
+  },
+  get TWILIO_AUTH_TOKEN() {
+    return readLiveEnv().TWILIO_AUTH_TOKEN;
+  },
+  get TWILIO_FROM_NUMBER() {
+    return readLiveEnv().TWILIO_FROM_NUMBER;
+  },
   isProd,
-  hasExternalPostgres: Boolean(parsed.DATABASE_URL?.trim()),
-  hasRedis: Boolean(
-    parsed.UPSTASH_REDIS_REST_URL?.trim() && parsed.UPSTASH_REDIS_REST_TOKEN?.trim()
-  ),
-  isRazorpayMock:
-    parsed.RAZORPAY_MOCK_MODE === "true" ||
-    !parsed.RAZORPAY_KEY_ID?.trim() ||
-    !parsed.RAZORPAY_KEY_SECRET?.trim(),
+  get hasExternalPostgres() {
+    return Boolean(process.env.DATABASE_URL?.trim());
+  },
+  get hasRedis() {
+    return Boolean(
+      process.env.UPSTASH_REDIS_REST_URL?.trim() &&
+        process.env.UPSTASH_REDIS_REST_TOKEN?.trim()
+    );
+  },
+  get isRazorpayMock() {
+    return (
+      process.env.RAZORPAY_MOCK_MODE === "true" ||
+      !process.env.RAZORPAY_KEY_ID?.trim() ||
+      !process.env.RAZORPAY_KEY_SECRET?.trim()
+    );
+  },
 };

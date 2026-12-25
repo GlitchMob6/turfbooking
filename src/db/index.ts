@@ -19,12 +19,40 @@ const globalForDb = globalThis as unknown as {
   __gpDbRuntimePromise?: Promise<DbRuntime>;
 };
 
-async function initPostgresRuntime(): Promise<DbRuntime> {
-  const client = postgres(env.DATABASE_URL, {
-    max: env.isProd ? 10 : 5,
+const isCloudflareBuild = process.env.CLOUDFLARE_BUILD === "1";
+
+function isCloudflareWorkerRuntime(): boolean {
+  return (
+    isCloudflareBuild ||
+    (typeof navigator !== "undefined" &&
+      navigator.userAgent === "Cloudflare-Workers")
+  );
+}
+
+async function resolveCloudflareConnectionString(): Promise<string | null> {
+  if (!isCloudflareWorkerRuntime()) return null;
+  try {
+    const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+    const ctx = await getCloudflareContext({ async: true });
+    const cfEnv = ctx?.env as
+      | { HYPERDRIVE?: { connectionString?: string }; DATABASE_URL?: string }
+      | undefined;
+    return cfEnv?.HYPERDRIVE?.connectionString || cfEnv?.DATABASE_URL || null;
+  } catch {
+    return null;
+  }
+}
+
+async function createPostgresRuntime(
+  connectionString: string,
+  options: { max: number }
+): Promise<DbRuntime> {
+  const client = postgres(connectionString, {
+    max: options.max,
     idle_timeout: 20,
     connect_timeout: 15,
-    prepare: false, // Compatible with PgBouncer / Supabase / Neon transaction poolers
+    prepare: false, // Required for PgBouncer / Neon / Supabase / Hyperdrive pooling
+    fetch_types: false, // Faster cold start & avoids extra round-trip on edge
   });
   const db = drizzlePg(client, { schema }) as unknown as AppDb;
   return {
@@ -40,58 +68,33 @@ async function initPostgresRuntime(): Promise<DbRuntime> {
   };
 }
 
-async function initPgliteRuntime(): Promise<DbRuntime> {
-  const { PGlite } = await import("@electric-sql/pglite");
-  const { drizzle: drizzlePglite } = await import("drizzle-orm/pglite");
-  const fs = await import("node:fs");
-  const path = await import("node:path");
-
-  const dataDir =
-    process.env.PGLITE_DATA_DIR === "memory://"
-      ? undefined
-      : path.resolve(
-          /*turbopackIgnore: true*/ process.cwd(),
-          env.PGLITE_DATA_DIR || "./.data/pglite"
-        );
-
-  if (dataDir) {
-    fs.mkdirSync(dataDir, { recursive: true });
-  }
-
-  const pglite = dataDir ? new PGlite(dataDir) : new PGlite();
-  await pglite.waitReady;
-
-  const db = drizzlePglite(pglite, { schema }) as unknown as AppDb;
-  const runtime: DbRuntime = {
-    db,
-    driver: "pglite",
-    hasGistConstraint: false,
-    executeRaw: async (sqlText: string) => {
-      await pglite.exec(sqlText);
-    },
-    close: async () => {
-      await pglite.close();
-    },
-  };
-
-  // Auto-bootstrap schema & default seed on local embedded PGlite if empty
-  const { bootstrapDatabase } = await import("./bootstrap");
-  const gistActive = await bootstrapDatabase(runtime);
-  runtime.hasGistConstraint = gistActive;
-
-  if (process.env.SKIP_AUTO_SEED !== "true") {
-    const { seedDatabase } = await import("./seed");
-    await seedDatabase(runtime.db, { quiet: true });
-  }
-
-  return runtime;
-}
-
 export async function getDbRuntime(): Promise<DbRuntime> {
+  // On Cloudflare Workers, NEVER cache TCP sockets across requests in globalThis.
+  // Use a lightweight per-request client backed by Hyperdrive pooling (or DATABASE_URL).
+  if (isCloudflareWorkerRuntime()) {
+    const cfConn =
+      (await resolveCloudflareConnectionString()) ||
+      process.env.DATABASE_URL?.trim() ||
+      "";
+    if (!cfConn) {
+      throw new Error(
+        "Missing PostgreSQL connection string on Cloudflare Workers. Bind HYPERDRIVE or set DATABASE_URL secret."
+      );
+    }
+    return createPostgresRuntime(cfConn, { max: 1 });
+  }
+
   if (!globalForDb.__gpDbRuntimePromise) {
-    globalForDb.__gpDbRuntimePromise = env.hasExternalPostgres
-      ? initPostgresRuntime()
-      : initPgliteRuntime();
+    if (env.hasExternalPostgres) {
+      globalForDb.__gpDbRuntimePromise = createPostgresRuntime(env.DATABASE_URL, {
+        max: env.isProd ? 10 : 5,
+      });
+    } else {
+      globalForDb.__gpDbRuntimePromise = (async () => {
+        const { initPgliteRuntime } = await import("./pglite-runtime");
+        return initPgliteRuntime();
+      })();
+    }
   }
   return globalForDb.__gpDbRuntimePromise;
 }

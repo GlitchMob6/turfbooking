@@ -51,6 +51,29 @@ node scripts/load-test.mjs http://localhost:3000 1000
 5. Run `npm.cmd run db:setup` once against production DB.
 6. Deploy — `vercel.json` pins region to `bom1` (Mumbai) and schedules `/api/internal/expire-holds` every minute.
 
+### Option C: Cloudflare Workers (`@opennextjs/cloudflare` + Hyperdrive)
+1. Provision a PostgreSQL database (Neon / Supabase in Mumbai `ap-south-1`), run `drizzle/0001_gist_and_indexes.sql`, and run `npm.cmd run db:setup` once.
+2. Create a Cloudflare Hyperdrive pool (recommended for 1,000+ concurrent users) and add its `id` to `wrangler.jsonc`:
+   ```powershell
+   npx.cmd wrangler hyperdrive create greenpitch-pg --connection-string="postgres://..."
+   ```
+3. Set production secrets in Cloudflare (including Upstash Redis REST for cross-edge rate limits & 3s cache):
+   ```powershell
+   npx.cmd wrangler secret put AUTH_SECRET
+   npx.cmd wrangler secret put OTP_PEPPER
+   npx.cmd wrangler secret put CRON_SECRET
+   npx.cmd wrangler secret put DATABASE_URL
+   npx.cmd wrangler secret put UPSTASH_REDIS_REST_URL
+   npx.cmd wrangler secret put UPSTASH_REDIS_REST_TOKEN
+   npx.cmd wrangler secret put RAZORPAY_KEY_ID
+   npx.cmd wrangler secret put RAZORPAY_KEY_SECRET
+   npx.cmd wrangler secret put RAZORPAY_WEBHOOK_SECRET
+   ```
+4. Build and deploy (custom `worker.ts` automatically runs the 1-minute hold-expiry cron trigger):
+   ```powershell
+   npm.cmd run cf:deploy
+   ```
+
 ### Option B: Self-Hosted Docker / VPS
 ```bash
 docker compose up -d --build

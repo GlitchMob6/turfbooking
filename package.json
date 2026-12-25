@@ -15,7 +15,10 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
     "db:setup": "tsx src/db/migrate.ts && tsx src/db/seed.ts",
-    "load-test": "node scripts/load-test.mjs"
+    "load-test": "node scripts/load-test.mjs",
+    "cf:build": "node scripts/cf-build.mjs",
+    "cf:preview": "wrangler dev --test-scheduled",
+    "cf:deploy": "node scripts/cf-build.mjs && wrangler deploy"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",
@@ -33,6 +36,7 @@
     "zod": "^3.25.0"
   },
   "devDependencies": {
+    "@opennextjs/cloudflare": "^1.21.2",
     "@tailwindcss/postcss": "^4.1.8",
     "@types/node": "^22.15.0",
     "@types/qrcode": "^1.5.5",
@@ -45,6 +49,7 @@
     "tailwindcss": "^4.1.8",
     "tsx": "^4.19.4",
     "typescript": "^5.8.3",
-    "vitest": "^3.2.2"
+    "vitest": "^3.2.2",
+    "wrangler": "^4.177.0"
   }
 }

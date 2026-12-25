@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const isProd = process.env.NODE_ENV === "production";
+const isCloudflareBuild = process.env.CLOUDFLARE_BUILD === "1";
 
 const cspHeader = [
   "default-src 'self'",
@@ -33,9 +34,23 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  output: "standalone",
+  ...(isCloudflareBuild ? {} : { output: "standalone" }),
   poweredByHeader: false,
-  serverExternalPackages: ["@electric-sql/pglite", "postgres"],
+  images: {
+    unoptimized: isCloudflareBuild,
+  },
+  serverExternalPackages: isCloudflareBuild
+    ? ["postgres"]
+    : ["@electric-sql/pglite", "postgres"],
+  ...(isCloudflareBuild
+    ? {
+        turbopack: {
+          resolveAlias: {
+            "./pglite-runtime": "./src/db/pglite-stub.ts",
+          },
+        },
+      }
+    : {}),
   async headers() {
     return [
       {
