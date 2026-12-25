@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
+  --color-turf-50: #f0fdf4;
+  --color-turf-100: #dcfce7;
+  --color-turf-200: #bbf7d0;
+  --color-turf-600: #16a34a;
+  --color-turf-700: #15803d;
+  --color-turf-800: #166534;
+  --color-turf-900: #14532d;
+}
+
+html,
+body {
+  background-color: #f6f8f7;
+  color: #0f172a;
+  font-family: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle horizontal scrollbar for date pills on mobile */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
