@@ -12,7 +12,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-export type AdminRole = "SUPER_ADMIN" | "STAFF";
+export type AdminRole = "SUPER_ADMIN" | "OWNER" | "MANAGER" | "STAFF";
 export type BookingSource = "ONLINE" | "OFFLINE" | "BLOCK";
 export type BookingScope = "GROUND" | "FULL_TURF";
 export type BookingStatus =
@@ -46,6 +46,11 @@ export const users = pgTable(
     username: text("username"),
     isBlocked: boolean("is_blocked").notNull().default(false),
     noShowCount: integer("no_show_count").notNull().default(0),
+    warningCount: integer("warning_count").notNull().default(0),
+    freeBookingRestrictedUntil: timestamp("free_booking_restricted_until", {
+      withTimezone: true,
+    }),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -78,6 +83,11 @@ export const sessions = pgTable(
     subjectType: text("subject_type").$type<"USER" | "ADMIN">().notNull(),
     subjectId: uuid("subject_id").notNull(),
     tokenHash: text("token_hash").notNull(),
+    authKind: text("auth_kind").$type<"COOKIE" | "REFRESH">().notNull().default("COOKIE"),
+    familyId: uuid("family_id"),
+    replacedBySessionId: uuid("replaced_by_session_id"),
+    deviceName: text("device_name"),
+    role: text("role"),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     ipPrefix: text("ip_prefix"),
@@ -87,6 +97,7 @@ export const sessions = pgTable(
   (table) => [
     uniqueIndex("sessions_token_hash_uidx").on(table.tokenHash),
     index("sessions_subject_idx").on(table.subjectType, table.subjectId),
+    index("sessions_family_idx").on(table.familyId),
   ]
 );
 
@@ -236,13 +247,19 @@ export const payments = pgTable(
     bookingId: uuid("booking_id")
       .notNull()
       .references(() => bookings.id, { onDelete: "cascade" }),
-    provider: text("provider").$type<"RAZORPAY" | "OFFLINE">().notNull(),
+    marketplaceBookingId: uuid("marketplace_booking_id"),
+    provider: text("provider").$type<"CASHFREE" | "RAZORPAY" | "OFFLINE">().notNull(),
     razorpayOrderId: text("razorpay_order_id"),
     razorpayPaymentId: text("razorpay_payment_id"),
     razorpayRefundId: text("razorpay_refund_id"),
+    cfOrderId: text("cf_order_id"),
+    cfPaymentId: text("cf_payment_id"),
+    cfPaymentSessionId: text("cf_payment_session_id"),
+    cfRefundId: text("cf_refund_id"),
+    lateCaptureOutcome: text("late_capture_outcome"),
     amountPaise: integer("amount_paise").notNull(),
     refundAmountPaise: integer("refund_amount_paise").notNull().default(0),
-    status: text("status").notNull().default("CREATED"), // CREATED | CAPTURED | FAILED | REFUNDED | PARTIAL_REFUND
+    status: text("status").notNull().default("CREATED"), // CREATED | CAPTURED | FAILED | REFUND_PENDING | REFUNDED | PARTIAL_REFUND
     rawWebhookEventId: text("raw_webhook_event_id"),
     paidAt: timestamp("paid_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -250,8 +267,11 @@ export const payments = pgTable(
   (table) => [
     uniqueIndex("payments_rzp_order_uidx").on(table.razorpayOrderId),
     uniqueIndex("payments_rzp_payment_uidx").on(table.razorpayPaymentId),
+    uniqueIndex("payments_cf_order_uidx").on(table.cfOrderId),
+    uniqueIndex("payments_cf_payment_uidx").on(table.cfPaymentId),
     uniqueIndex("payments_webhook_event_uidx").on(table.rawWebhookEventId),
     index("payments_booking_idx").on(table.bookingId),
+    index("payments_mkt_booking_idx").on(table.marketplaceBookingId),
   ]
 );
 
@@ -279,3 +299,5 @@ export const auditLogs = pgTable(
   },
   (table) => [index("audit_logs_created_idx").on(table.createdAt)]
 );
+
+export * from "./marketplace-schema";

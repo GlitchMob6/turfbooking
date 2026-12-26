@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ZodError } from "zod";
 
 export class AppError extends Error {
   public readonly status: number;
@@ -16,6 +17,15 @@ export function jsonError(err: unknown): NextResponse {
     return NextResponse.json(
       { error: err.message, code: err.code },
       { status: err.status }
+    );
+  }
+  if (err instanceof ZodError) {
+    return NextResponse.json(
+      {
+        error: err.issues[0]?.message ?? "Invalid request payload.",
+        code: "VALIDATION_ERROR",
+      },
+      { status: 400 }
     );
   }
   const message = err instanceof Error ? err.message : "Internal server error";

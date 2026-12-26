@@ -1,4 +1,8 @@
 import type { DbRuntime } from "./index";
+import {
+  MARKETPLACE_GIST_SQL,
+  MARKETPLACE_SCHEMA_SQL,
+} from "./marketplace-bootstrap";
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS users (
@@ -189,10 +193,12 @@ END $$;
 
 export async function bootstrapDatabase(runtime: DbRuntime): Promise<boolean> {
   await runtime.executeRaw(SCHEMA_SQL);
+  await runtime.executeRaw(MARKETPLACE_SCHEMA_SQL);
 
-  // Best-effort btree_gist exclusion constraint (guaranteed on real PostgreSQL)
+  // Best-effort btree_gist exclusion constraints (guaranteed on real PostgreSQL)
   try {
     await runtime.executeRaw(GIST_SQL);
+    await runtime.executeRaw(MARKETPLACE_GIST_SQL);
     return true;
   } catch (err) {
     if (runtime.driver === "postgres") {

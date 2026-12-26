@@ -29,6 +29,7 @@ export function AdminNav({ admin }: Props) {
   const items = [
     { href: "/admin", label: "Floor Grid", icon: LayoutGrid, superOnly: false },
     { href: "/admin/bookings", label: "All Bookings", icon: ListChecks, superOnly: false },
+    { href: "/admin/marketplace", label: "BYT Marketplace", icon: Shield, superOnly: true },
     { href: "/admin/pricing", label: "Pricing Rules", icon: IndianRupee, superOnly: true },
     { href: "/admin/settings", label: "Settings", icon: Settings, superOnly: true },
     { href: "/admin/staff", label: "Staff Accounts", icon: Users, superOnly: true },

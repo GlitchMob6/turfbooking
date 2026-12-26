@@ -2,18 +2,29 @@
 
 @theme inline {
   --font-sans: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
-  --color-turf-50: #f0fdf4;
-  --color-turf-100: #dcfce7;
-  --color-turf-200: #bbf7d0;
-  --color-turf-600: #16a34a;
-  --color-turf-700: #15803d;
-  --color-turf-800: #166534;
-  --color-turf-900: #14532d;
+  --font-display: var(--font-manrope), "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --color-byt-navy-950: #0b1220;
+  --color-byt-navy-900: #0f172a;
+  --color-byt-navy-800: #1e293b;
+  --color-byt-lime-400: #a3e635;
+  --color-byt-lime-500: #84cc16;
+  --color-byt-lime-600: #65a30d;
+  --color-byt-lime-700: #4d7c0f;
+  --color-byt-lime-800: #3f6212;
+  --color-byt-lime-tint: #ecfccb;
+  /* Legacy turf tokens preserved for /admin & /legacy routes */
+  --color-turf-50: #f7fee7;
+  --color-turf-100: #ecfccb;
+  --color-turf-200: #bef264;
+  --color-turf-600: #65a30d;
+  --color-turf-700: #4d7c0f;
+  --color-turf-800: #3f6212;
+  --color-turf-900: #0f172a;
 }
 
 html,
 body {
-  background-color: #f6f8f7;
+  background-color: #f4f6f9;
   color: #0f172a;
   font-family: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -21,20 +32,21 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-manrope), "Manrope", ui-sans-serif, system-ui, sans-serif;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Safe-area helpers for notched phones (iOS / Android gesture bars) */
 .safe-bottom {
   padding-bottom: max(0.875rem, env(safe-area-inset-bottom));
 }
 
-.safe-top {
-  padding-top: env(safe-area-inset-top);
-}
-
-/* Smooth touch scrolling for date strips & horizontal tables */
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
@@ -44,106 +56,14 @@ body {
   display: none;
 }
 
-.mobile-scroll-x {
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior-x: contain;
-}
-
-/* Mobile media queries (tablets & phones <= 768px) */
 @media (max-width: 768px) {
-  /* Prevent iOS Safari auto-zoom when focusing form fields */
   input,
   select,
   textarea {
     font-size: 16px;
   }
-
-  /* Ensure comfortable tap feel on scrollable admin matrices */
-  .mobile-table-wrap {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .mobile-sticky-bar {
-    padding-bottom: max(0.875rem, env(safe-area-inset-bottom));
-  }
 }
 
-/* Standard mobile phones (<= 640px) */
-@media (max-width: 640px) {
-  .mobile-modal-overlay {
-    align-items: flex-end;
-    padding: 0;
-  }
-
-  .mobile-modal-sheet {
-    max-width: 100%;
-    max-height: 92dvh;
-    border-bottom-left-radius: 0;
-    border-bottom-right-radius: 0;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-
-  .mobile-drawer-panel {
-    width: 100%;
-    max-width: 100%;
-    height: 100dvh;
-  }
-
-  .mobile-hero-card {
-    border-radius: 1.25rem;
-    padding: 1.25rem;
-  }
-
-  .mobile-slot-card {
-    min-height: 68px;
-    padding: 0.625rem 0.7rem;
-  }
-
-  .mobile-action-btn {
-    min-height: 44px;
-  }
-}
-
-/* Extra-small phones (<= 390px, e.g. iPhone SE / compact Androids) */
-@media (max-width: 390px) {
-  .mobile-date-pill {
-    min-width: 84px;
-    padding: 0.5rem 0.625rem;
-  }
-
-  .mobile-slot-grid {
-    gap: 0.375rem;
-  }
-
-  .mobile-header-brand {
-    font-size: 0.9rem;
-  }
-}
-
-/* Short landscape phone screens */
-@media (max-height: 520px) and (orientation: landscape) {
-  .mobile-modal-sheet {
-    max-height: 96dvh;
-    overflow-y: auto;
-  }
-
-  .mobile-sticky-bar {
-    padding-top: 0.5rem;
-    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
-  }
-}
-
-/* Touch devices: tactile tap feedback without sticky hover glitches */
-@media (hover: none) and (pointer: coarse) {
-  button:active:not(:disabled),
-  a:active {
-    transform: scale(0.985);
-  }
-}
-
-/* Respect user motion preferences */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

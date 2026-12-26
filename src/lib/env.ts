@@ -32,6 +32,26 @@ function readLiveEnv() {
 const DEV_AUTH_SECRET = "dev-only-greenpitch-auth-secret-do-not-use-in-prod-2026";
 const DEV_OTP_PEPPER = "dev-only-greenpitch-otp-pepper-do-not-use-in-prod-2026";
 const DEV_CRON_SECRET = "dev-only-greenpitch-cron-secret-do-not-use-in-prod-2026";
+const DEV_JWT_SECRET = "dev-only-byt-jwt-secret-change-in-production-2026-xyz";
+const DEV_QR_SECRET = "dev-only-byt-qr-signing-secret-change-in-prod-2026-xyz";
+
+export function getJwtSecret(): string {
+  const s = process.env.JWT_SECRET;
+  if (s && s.length >= 32) return s;
+  if (isProd && (process.env.DATABASE_URL || process.env.CLOUDFLARE_BUILD === "1")) {
+    throw new Error("JWT_SECRET must be set (>= 32 chars) in production.");
+  }
+  return DEV_JWT_SECRET;
+}
+
+export function getQrSigningSecret(): string {
+  const s = process.env.QR_SIGNING_SECRET;
+  if (s && s.length >= 24) return s;
+  if (isProd && (process.env.DATABASE_URL || process.env.CLOUDFLARE_BUILD === "1")) {
+    throw new Error("QR_SIGNING_SECRET must be set (>= 24 chars) in production.");
+  }
+  return DEV_QR_SECRET;
+}
 
 export function getAuthSecret(): string {
   const s = process.env.AUTH_SECRET;
@@ -97,6 +117,28 @@ export const env = {
   },
   get RAZORPAY_MOCK_MODE() {
     return readLiveEnv().RAZORPAY_MOCK_MODE;
+  },
+  get CASHFREE_APP_ID() {
+    return (process.env.CASHFREE_APP_ID ?? "").trim();
+  },
+  get CASHFREE_SECRET_KEY() {
+    return (process.env.CASHFREE_SECRET_KEY ?? "").trim();
+  },
+  get CASHFREE_WEBHOOK_SECRET() {
+    return (process.env.CASHFREE_WEBHOOK_SECRET ?? process.env.CASHFREE_SECRET_KEY ?? "").trim();
+  },
+  get CASHFREE_ENV(): "SANDBOX" | "PRODUCTION" {
+    return process.env.CASHFREE_ENV === "PRODUCTION" ? "PRODUCTION" : "SANDBOX";
+  },
+  get isCashfreeMock() {
+    const cfEnv = process.env.CASHFREE_ENV === "PRODUCTION" ? "PRODUCTION" : "SANDBOX";
+    // Hard-block mock mode in real production Cashfree environments
+    if (isProd && cfEnv === "PRODUCTION") return false;
+    return (
+      process.env.CASHFREE_MOCK_MODE === "true" ||
+      !process.env.CASHFREE_APP_ID?.trim() ||
+      !process.env.CASHFREE_SECRET_KEY?.trim()
+    );
   },
   get SMS_PROVIDER() {
     return readLiveEnv().SMS_PROVIDER;

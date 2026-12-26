@@ -13,20 +13,20 @@
   "observability": {
     "enabled": true
   },
-  // Runs every minute to expire overdue 10-min Razorpay checkout holds
+  // Runs every minute to expire pending payments, manual approvals, and attendance windows
   "triggers": {
     "crons": [
       "* * * * *"
     ]
   },
   "vars": {
-    "NEXT_PUBLIC_BRAND_NAME": "GreenPitch Arena",
-    "NEXT_PUBLIC_SUPPORT_PHONE": "+919876543210",
+    "NEXT_PUBLIC_BRAND_NAME": "Bookyourplace",
+    "NEXT_PUBLIC_SUPPORT_PHONE": "",
     "SMS_PROVIDER": "mock",
-    "RAZORPAY_MOCK_MODE": "true"
+    "CASHFREE_ENV": "SANDBOX"
   }
-  // Recommended for production PostgreSQL pooling on Cloudflare Workers:
-  // 1. Run: npx wrangler hyperdrive create greenpitch-pg --connection-string="postgres://..."
+  // Optional production PostgreSQL pooling on Cloudflare Workers via Hyperdrive:
+  // 1. Run: npx.cmd wrangler hyperdrive create byt-pg --connection-string="postgresql://..."
   // 2. Uncomment below and paste the returned id:
   // ,
   // "hyperdrive": [

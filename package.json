@@ -14,6 +14,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
+    "db:seed:marketplace": "tsx src/db/seed-marketplace.ts",
     "db:setup": "tsx src/db/migrate.ts && tsx src/db/seed.ts",
     "load-test": "node scripts/load-test.mjs",
     "cf:build": "node scripts/cf-build.mjs",
