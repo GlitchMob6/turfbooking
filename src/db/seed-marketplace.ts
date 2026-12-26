@@ -452,6 +452,18 @@ export async function seedMarketplaceDemo(
     log("Seeded Manager & multi-venue Staff assignments.");
   }
 
+  // Ensure sandbox demo reviewer customer exists (OTP configured via DEMO_OTP_PHONE / DEMO_OTP_CODE)
+  const [existingReviewer] = await db
+    .select()
+    .from(users)
+    .where(eq(users.phoneE164, "+919876543210"));
+  if (!existingReviewer) {
+    await db
+      .insert(users)
+      .values({ phoneE164: "+919876543210", username: "Demo Reviewer" });
+    log("Seeded demo reviewer customer: +919876543210");
+  }
+
   // Create a sample customer + 2 bookings so Approval Inbox & Staff Ops look alive
   let sampleBookingsCreated = 0;
   let [demoCustomer] = await db

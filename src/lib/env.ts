@@ -81,6 +81,19 @@ export function getCronSecret(): string {
 }
 
 /**
+ * Optional env-gated demo/reviewer OTP for sandbox/testing environments only.
+ * Hard-disabled whenever CASHFREE_ENV === "PRODUCTION" so real-money production
+ * can never expose a fixed login code.
+ */
+export function getDemoOtpForPhone(phoneE164: string): string | null {
+  if (process.env.CASHFREE_ENV === "PRODUCTION") return null;
+  const demoPhone = (process.env.DEMO_OTP_PHONE ?? "").trim();
+  const demoCode = (process.env.DEMO_OTP_CODE ?? "").trim();
+  if (!demoPhone || !/^\d{6}$/.test(demoCode)) return null;
+  return phoneE164 === demoPhone ? demoCode : null;
+}
+
+/**
  * Dynamic getters so Cloudflare Workers runtime secrets populated after module load
  * are always read accurately (while preserving Zod defaults locally).
  */

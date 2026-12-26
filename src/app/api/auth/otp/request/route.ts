@@ -8,6 +8,7 @@ import { sendOtpSms } from "@/lib/sms";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getClientIp } from "@/lib/utils";
 import { APP_CONFIG } from "@/lib/config";
+import { getDemoOtpForPhone } from "@/lib/env";
 import { AppError, assertSameOrigin, jsonError } from "@/lib/http";
 
 export async function POST(req: Request) {
@@ -65,7 +66,8 @@ export async function POST(req: Request) {
       );
     }
 
-    const code = generateOtpCode();
+    const demoCode = getDemoOtpForPhone(body.phone);
+    const code = demoCode ?? generateOtpCode();
     const codeHash = hashOtpCode(body.phone, code);
     const expiresAt = new Date(Date.now() + APP_CONFIG.otpTtlMinutes * 60 * 1000);
 
@@ -75,7 +77,9 @@ export async function POST(req: Request) {
       expiresAt,
     });
 
-    const smsResult = await sendOtpSms(body.phone, code);
+    const smsResult = demoCode
+      ? { delivered: true, provider: "mock" as const }
+      : await sendOtpSms(body.phone, code);
 
     return NextResponse.json({
       ok: true,
