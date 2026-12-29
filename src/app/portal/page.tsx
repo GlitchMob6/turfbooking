@@ -9,5 +9,5 @@ export default async function PortalHubPage() {
   if (admin.role === "SUPER_ADMIN") redirect("/admin/marketplace");
   if (admin.role === "OWNER") redirect("/portal/owner");
   if (admin.role === "MANAGER") redirect("/portal/manager");
-  redirect("/admin");
+  redirect("/portal/staff");
 }

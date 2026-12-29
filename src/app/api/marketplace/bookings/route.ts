@@ -70,7 +70,7 @@ export async function POST(req: Request) {
         orderId: `${booking.bookingCode}-FEE`,
         amountPaise: booking.reservationFeePaise,
         customerId: auth.id,
-        customerPhone: auth.phoneE164,
+        customerPhone: auth.phoneE164 ?? booking.customerPhone,
         customerName: auth.username ?? undefined,
       });
       return NextResponse.json(

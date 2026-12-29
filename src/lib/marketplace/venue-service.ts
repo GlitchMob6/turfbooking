@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { AppDb } from "@/db";
 import {
   adminUsers,
@@ -11,6 +11,8 @@ import {
   roleAssignments,
   sports,
   turfs,
+  venuePricingRules,
+  venueSchedules,
   venues,
   type ReservationFeeMode,
 } from "@/db/schema";
@@ -157,6 +159,46 @@ export async function createOwnerAccount(
   return owner!;
 }
 
+export async function getVenueReadiness(db: AppDb, venueId: string) {
+  const [resCount, pkgCount, schedCount, priceCount] = await Promise.all([
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(resources)
+      .where(and(eq(resources.venueId, venueId), eq(resources.isActive, true))),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(packages)
+      .where(and(eq(packages.venueId, venueId), eq(packages.isActive, true))),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(venueSchedules)
+      .where(and(eq(venueSchedules.venueId, venueId), eq(venueSchedules.isClosed, false))),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(venuePricingRules)
+      .where(and(eq(venuePricingRules.venueId, venueId), eq(venuePricingRules.isActive, true))),
+  ]);
+
+  const resourceCount = Number(resCount[0]?.count ?? 0);
+  const packageCount = Number(pkgCount[0]?.count ?? 0);
+  const scheduleCount = Number(schedCount[0]?.count ?? 0);
+  const pricingRuleCount = Number(priceCount[0]?.count ?? 0);
+  const missing: string[] = [];
+  if (resourceCount < 1) missing.push("at least 1 ground/resource");
+  if (packageCount < 1) missing.push("at least 1 package");
+  if (scheduleCount < 1) missing.push("an operating schedule");
+  if (pricingRuleCount < 1) missing.push("at least 1 pricing rule");
+
+  return {
+    resourceCount,
+    packageCount,
+    scheduleCount,
+    pricingRuleCount,
+    readyToPublish: missing.length === 0,
+    missing,
+  };
+}
+
 /**
  * Only Super Admin can register new Venues.
  */
@@ -167,10 +209,23 @@ export async function registerVenue(
     ownerId: string;
     slug: string;
     name: string;
+    description?: string;
+    address?: string;
     city?: string;
     locality?: string;
+    googleMapsUrl?: string | null;
+    lat?: string | null;
+    lng?: string | null;
     timezone?: string;
     supportPhone?: string;
+    photos?: string[];
+    amenities?: string[];
+    status?: "ACTIVE" | "PAUSED" | "INACTIVE";
+    advanceBookingDays?: number;
+    slotStepMinutes?: number;
+    minBookingMinutes?: number;
+    maxBookingMinutes?: number;
+    lateArrivalGraceMinutes?: number;
     reservationFeeMode?: ReservationFeeMode;
     approvalDeadlineMinutes?: number;
   }
@@ -191,10 +246,23 @@ export async function registerVenue(
       ownerId: params.ownerId,
       slug: params.slug,
       name: params.name,
+      description: params.description ?? "",
+      address: params.address ?? "",
       city: params.city ?? "",
       locality: params.locality ?? "",
+      googleMapsUrl: params.googleMapsUrl ?? null,
+      lat: params.lat ?? null,
+      lng: params.lng ?? null,
       timezone: params.timezone ?? "Asia/Kolkata",
       supportPhone: params.supportPhone ?? "",
+      photos: params.photos ?? [],
+      amenities: params.amenities ?? [],
+      status: params.status ?? "ACTIVE",
+      advanceBookingDays: params.advanceBookingDays ?? 7,
+      slotStepMinutes: params.slotStepMinutes ?? 30,
+      minBookingMinutes: params.minBookingMinutes ?? 60,
+      maxBookingMinutes: params.maxBookingMinutes ?? 360,
+      lateArrivalGraceMinutes: params.lateArrivalGraceMinutes ?? 15,
       reservationFeeMode: params.reservationFeeMode ?? "OPTIONAL",
       approvalDeadlineMinutes: params.approvalDeadlineMinutes ?? 15,
       createdBySuperAdminId: actor.id,

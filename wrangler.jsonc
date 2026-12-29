@@ -23,7 +23,9 @@
     "NEXT_PUBLIC_BRAND_NAME": "Bookyourplace",
     "NEXT_PUBLIC_SUPPORT_PHONE": "",
     "SMS_PROVIDER": "mock",
-    "CASHFREE_ENV": "SANDBOX"
+    "CASHFREE_ENV": "SANDBOX",
+    "GOOGLE_CLIENT_ID": "357558246873-vhm2oquh73pr989846g5n3n12a40qamm.apps.googleusercontent.com",
+    "NEXT_PUBLIC_GOOGLE_CLIENT_ID": "357558246873-vhm2oquh73pr989846g5n3n12a40qamm.apps.googleusercontent.com"
   }
   // Optional production PostgreSQL pooling on Cloudflare Workers via Hyperdrive:
   // 1. Run: npx.cmd wrangler hyperdrive create byt-pg --connection-string="postgresql://..."

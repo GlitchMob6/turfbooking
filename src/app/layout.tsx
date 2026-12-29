@@ -23,9 +23,9 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Bookyourplace (BYT) — Multi-Vendor Cricket Turf & Ground Marketplace",
+  title: "Bookyourplace — Book Cricket Turfs in Nashik",
   description:
-    "Discover top-rated cricket grounds and sports venues, request single or combined-ground packages with manual venue approval, transparent postpaid receipts, and verified reviews.",
+    "Check live hourly cricket turf slots across Nashik. Pick your ground, confirm your hour, and pay at the venue.",
 };
 
 export default function RootLayout({
@@ -35,7 +35,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className={`${inter.variable} ${manrope.variable}`}>
-      <body className="min-h-screen bg-[#F4F6F9] text-[#0F172A] antialiased">
+      <body className="min-h-screen bg-[#F7F8FA] text-[#0F172A] antialiased">
         {children}
       </body>
     </html>

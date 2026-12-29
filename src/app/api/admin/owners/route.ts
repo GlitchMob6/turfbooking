@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { desc } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { adminUsers, auditLogs, owners } from "@/db/schema";
+import { adminUsers, auditLogs, owners, venues } from "@/db/schema";
 import { hashPassword } from "@/lib/crypto";
 import { AppError, jsonError } from "@/lib/http";
 import { requireAdminActorAuth } from "@/lib/marketplace/auth-guard";
@@ -26,14 +26,36 @@ export async function GET(req: Request) {
     assertSuperAdmin(actor);
 
     const rows = await db
-      .select()
+      .select({
+        owner: owners,
+        email: adminUsers.email,
+        ownerName: adminUsers.name,
+        isActive: adminUsers.isActive,
+      })
       .from(owners)
+      .leftJoin(adminUsers, eq(owners.adminUserId, adminUsers.id))
       .orderBy(desc(owners.createdAt));
 
+    const venueCounts = await db
+      .select({
+        ownerId: venues.ownerId,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(venues)
+      .groupBy(venues.ownerId);
+    const countMap = new Map(venueCounts.map((r) => [r.ownerId, Number(r.count)]));
+
     const items = await Promise.all(
-      rows.map(async (o) => {
+      rows.map(async ({ owner: o, email, ownerName, isActive }) => {
         const balance = await getOwnerCommissionBalance(db, actor, o.id);
-        return { ...o, commissionBalance: balance };
+        return {
+          ...o,
+          email: email ?? "",
+          ownerName: ownerName ?? "",
+          isActive: Boolean(isActive),
+          venueCount: countMap.get(o.id) ?? 0,
+          commissionBalance: balance,
+        };
       })
     );
 
@@ -50,6 +72,14 @@ export async function POST(req: Request) {
     assertSuperAdmin(actor);
 
     const body = createOwnerSchema.parse(await req.json());
+    const [existingEmail] = await db
+      .select({ id: adminUsers.id })
+      .from(adminUsers)
+      .where(eq(adminUsers.email, body.email));
+    if (existingEmail) {
+      throw new AppError("An account with this email already exists.", 409, "EMAIL_EXISTS");
+    }
+
     const [adminUser] = await db
       .insert(adminUsers)
       .values({

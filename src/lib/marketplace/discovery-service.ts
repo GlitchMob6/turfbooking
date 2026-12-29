@@ -96,6 +96,10 @@ export async function getPublicPlatformConfig(db: AppDb) {
       provider: "CASHFREE" as const,
       cashfreeMockMode: env.isCashfreeMock,
     },
+    auth: {
+      googleEnabled: env.isGoogleAuthEnabled,
+      googleWebClientId: env.GOOGLE_CLIENT_ID,
+    },
     minSupportedAndroidVersion: String(map.min_supported_android_version ?? "1.0.0"),
   };
 }
@@ -301,6 +305,7 @@ export async function getPublicVenueDetail(db: AppDb, idOrSlug: string) {
       address: venue.address,
       city: venue.city,
       locality: venue.locality,
+      googleMapsUrl: venue.googleMapsUrl ?? null,
       lat: venue.lat ? Number(venue.lat) : null,
       lng: venue.lng ? Number(venue.lng) : null,
       timezone: venue.timezone,
@@ -357,7 +362,7 @@ export async function getVenueAvailability(
   const sched =
     schedRows.find((s) => s.dayOfWeek === dow) ??
     schedRows.find((s) => s.dayOfWeek === null) ?? {
-      openMinuteOfDay: 330,
+      openMinuteOfDay: 300,
       totalOperatingMinutes: 1200,
       isClosed: false,
     };

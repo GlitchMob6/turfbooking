@@ -42,7 +42,14 @@ export const users = pgTable(
   "users",
   {
     id: uuid("id").defaultRandom().primaryKey(),
-    phoneE164: text("phone_e164").notNull(),
+    phoneE164: text("phone_e164"),
+    email: text("email"),
+    googleSub: text("google_sub"),
+    avatarUrl: text("avatar_url"),
+    authProvider: text("auth_provider")
+      .$type<"PHONE_OTP" | "GOOGLE" | "BOTH">()
+      .notNull()
+      .default("PHONE_OTP"),
     username: text("username"),
     isBlocked: boolean("is_blocked").notNull().default(false),
     noShowCount: integer("no_show_count").notNull().default(0),
@@ -54,7 +61,11 @@ export const users = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [uniqueIndex("users_phone_e164_uidx").on(table.phoneE164)]
+  (table) => [
+    uniqueIndex("users_phone_e164_uidx").on(table.phoneE164),
+    uniqueIndex("users_email_uidx").on(table.email),
+    uniqueIndex("users_google_sub_uidx").on(table.googleSub),
+  ]
 );
 
 export const adminUsers = pgTable(

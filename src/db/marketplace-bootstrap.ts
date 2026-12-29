@@ -389,6 +389,23 @@ ALTER TABLE payments
 CREATE UNIQUE INDEX IF NOT EXISTS payments_cf_order_uidx ON payments (cf_order_id);
 CREATE UNIQUE INDEX IF NOT EXISTS payments_cf_payment_uidx ON payments (cf_payment_id);
 CREATE INDEX IF NOT EXISTS payments_mkt_booking_idx ON payments (marketplace_booking_id);
+
+-- Phase 4 additive Google Auth identity columns (safe on existing databases)
+ALTER TABLE users
+  ALTER COLUMN phone_e164 DROP NOT NULL;
+
+ALTER TABLE users
+  ADD COLUMN IF NOT EXISTS email text,
+  ADD COLUMN IF NOT EXISTS google_sub text,
+  ADD COLUMN IF NOT EXISTS avatar_url text,
+  ADD COLUMN IF NOT EXISTS auth_provider text NOT NULL DEFAULT 'PHONE_OTP';
+
+CREATE UNIQUE INDEX IF NOT EXISTS users_email_uidx ON users (email);
+CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub_uidx ON users (google_sub);
+
+-- Phase 5 additive venue Google Maps share URL
+ALTER TABLE venues
+  ADD COLUMN IF NOT EXISTS google_maps_url text;
 `;
 
 export const MARKETPLACE_GIST_SQL = `

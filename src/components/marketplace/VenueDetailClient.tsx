@@ -1,17 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowLeft,
   CheckCircle2,
-  Clock,
   MapPin,
   Minus,
   Phone,
   Plus,
   RefreshCw,
-  ShieldCheck,
   Star,
 } from "lucide-react";
 import {
@@ -45,10 +44,12 @@ interface VenueDetailProps {
     address: string;
     city: string;
     locality: string;
+    googleMapsUrl?: string | null;
     lat: number | null;
     lng: number | null;
     timezone: string;
     supportPhone: string;
+    photos?: string[];
     amenities: string[];
     ratingAvg: number;
     ratingCount: number;
@@ -65,6 +66,9 @@ interface VenueDetailProps {
   };
   packages: PackageItem[];
   recentReviews: ReviewItem[];
+  initialDate?: string;
+  initialPkgId?: string;
+  initialSlotIso?: string;
 }
 
 interface AvailabilityData {
@@ -147,35 +151,49 @@ function formatDateChip(dateStr: string): string {
 }
 
 const SLOT_STYLE: Record<string, { bg: string; label: string }> = {
-  AVAILABLE: { bg: "bg-[#F7FEE7] border-[#BEF264] text-[#3F6212]", label: "Open" },
+  AVAILABLE: {
+    bg: "bg-white border-slate-200 text-[#0F172A] hover:border-[#0F172A]",
+    label: "Open",
+  },
   SELECTED: {
-    bg: "bg-[#84CC16] border-[#0F172A] text-[#0F172A] ring-2 ring-[#0F172A]",
-    label: "Picked",
+    bg: "bg-[#A3E635] border-[#0F172A] text-[#0F172A] ring-1 ring-[#0F172A]",
+    label: "Selected",
   },
   PENDING_APPROVAL: {
-    bg: "bg-blue-50 border-blue-200 text-blue-800",
+    bg: "bg-amber-50 border-amber-200 text-amber-800",
     label: "Pending",
   },
   PENDING_PAYMENT: {
     bg: "bg-amber-50 border-amber-200 text-amber-800",
     label: "Held",
   },
-  BOOKED: { bg: "bg-slate-200 border-slate-300 text-slate-600", label: "Booked" },
-  BLOCKED: { bg: "bg-rose-50 border-rose-200 text-rose-700", label: "Closed" },
-  PAST: { bg: "bg-slate-100 border-slate-200 text-slate-400", label: "Past" },
+  BOOKED: { bg: "bg-slate-100 border-slate-200 text-slate-400", label: "Booked" },
+  BLOCKED: { bg: "bg-slate-100 border-slate-200 text-slate-400", label: "Closed" },
+  PAST: { bg: "bg-slate-50 border-slate-100 text-slate-300", label: "Past" },
 };
 
 export function VenueDetailClient({
   venue,
   packages,
   recentReviews,
+  initialDate,
+  initialPkgId,
+  initialSlotIso,
 }: VenueDetailProps) {
-  const [selectedPkgId, setSelectedPkgId] = useState(packages[0]?.id ?? "");
-  const [selectedDate, setSelectedDate] = useState(() =>
-    new Intl.DateTimeFormat("en-CA", { timeZone: venue.timezone }).format(
+  const resolvedInitialPkgId =
+    initialPkgId && packages.some((p) => p.id === initialPkgId)
+      ? initialPkgId
+      : (packages[0]?.id ?? "");
+  const [selectedPkgId, setSelectedPkgId] = useState(resolvedInitialPkgId);
+  const [selectedDate, setSelectedDate] = useState(() => {
+    if (initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate)) {
+      return initialDate;
+    }
+    return new Intl.DateTimeFormat("en-CA", { timeZone: venue.timezone }).format(
       new Date()
-    )
-  );
+    );
+  });
+  const preselectAppliedRef = useRef(false);
   const [avail, setAvail] = useState<AvailabilityData | null>(null);
   const [startIdx, setStartIdx] = useState<number | null>(null);
   const [endIdx, setEndIdx] = useState<number | null>(null);
@@ -193,6 +211,7 @@ export function VenueDetailClient({
   } | null>(null);
   const [user, setUser] = useState<ClientUser | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [loginStep, setLoginStep] = useState<"PHONE" | "LINK_PHONE">("PHONE");
 
   const minSlots = Math.max(
     1,
@@ -237,7 +256,39 @@ export function VenueDetailClient({
         fetch("/api/auth/me", { cache: "no-store" }),
       ]);
       if (!active) return;
-      if (aRes.ok) setAvail((await aRes.json()) as AvailabilityData);
+      if (aRes.ok) {
+        const loadedAvail = (await aRes.json()) as AvailabilityData;
+        setAvail(loadedAvail);
+
+        // Pre-select the exact slot once when deep-linked from a homepage slot pill
+        if (!preselectAppliedRef.current && initialSlotIso) {
+          preselectAppliedRef.current = true;
+          const targetPkg = loadedAvail.packages.find((p) => p.id === selectedPkgId);
+          const idx = loadedAvail.slotsMeta.findIndex(
+            (s) => s.startAtIso === initialSlotIso
+          );
+          if (targetPkg && idx !== -1 && targetPkg.slotStatuses[idx] === "AVAILABLE") {
+            setStartIdx(idx);
+            setEndIdx(idx);
+            const qRes = await fetch("/api/marketplace/quote", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                venueId: venue.id,
+                packageId: targetPkg.id,
+                businessDate: loadedAvail.businessDate,
+                startAt: loadedAvail.slotsMeta[idx]!.startAtIso,
+                endAt: loadedAvail.slotsMeta[idx]!.endAtIso,
+              }),
+            });
+            if (active && qRes.ok) {
+              const q = (await qRes.json()) as QuoteData;
+              setQuote(q);
+              if (q.reservationFeeMode === "MANDATORY") setPayFee(true);
+            }
+          }
+        }
+      }
       if (mRes.ok) {
         const m = await mRes.json();
         setUser(m.user || null);
@@ -250,7 +301,7 @@ export function VenueDetailClient({
       active = false;
       clearInterval(id);
     };
-  }, [venue.slug, selectedDate, fetchAvail]);
+  }, [venue.id, venue.slug, selectedDate, selectedPkgId, initialSlotIso, fetchAvail]);
 
   const pkgAvail = avail?.packages.find((p) => p.id === selectedPkgId);
 
@@ -354,6 +405,12 @@ export function VenueDetailClient({
   async function submitRequest() {
     if (!avail || !selectedPkgId || startIdx === null || endIdx === null) return;
     if (!user) {
+      setLoginStep("PHONE");
+      setLoginOpen(true);
+      return;
+    }
+    if (user.needsPhone || !user.phoneE164) {
+      setLoginStep("LINK_PHONE");
       setLoginOpen(true);
       return;
     }
@@ -378,6 +435,11 @@ export function VenueDetailClient({
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data.code === "PHONE_REQUIRED") {
+          setLoginStep("LINK_PHONE");
+          setLoginOpen(true);
+          return;
+        }
         throw new Error(data.error || "Could not submit booking request.");
       }
       setCreatedBooking({
@@ -406,41 +468,60 @@ export function VenueDetailClient({
         <ArrowLeft className="h-4 w-4" /> Back to venues
       </Link>
 
-      {/* Hero Header */}
-      <section className="mt-4 rounded-3xl bg-[#0F172A] p-6 text-white shadow-lg sm:p-8">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      {/* Clean Photo Hero — no gradients */}
+      <section className="relative mt-4 overflow-hidden rounded-2xl bg-[#0F172A] text-white">
+        {venue.photos?.[0] && (
+          <>
+            <Image
+              src={venue.photos[0]}
+              alt={venue.name}
+              fill
+              priority
+              sizes="(max-width: 1152px) 100vw, 1152px"
+              className="object-cover object-center"
+            />
+            <div aria-hidden="true" className="absolute inset-0 bg-[#0B1220]/70" />
+          </>
+        )}
+        <div className="relative flex flex-wrap items-end justify-between gap-4 p-6 sm:p-8">
           <div className="max-w-2xl">
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFCCB] px-3 py-1 text-xs font-bold text-[#3F6212]">
-              <Star className="h-3.5 w-3.5 fill-current" />
-              {venue.ratingAvg.toFixed(1)} ({venue.ratingCount} verified)
-            </span>
-            <h1 className="mt-3 font-display text-3xl font-extrabold tracking-tight">
+            {venue.ratingCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-white/95 px-2.5 py-1 text-xs font-bold text-[#0F172A] tabular-nums">
+                <Star className="h-3.5 w-3.5 fill-[#4D7C0F] text-[#4D7C0F]" />
+                {venue.ratingAvg.toFixed(1)} ({venue.ratingCount})
+              </span>
+            )}
+            <h1 className="mt-3 font-display text-3xl font-extrabold tracking-[-0.025em]">
               {venue.name}
             </h1>
-            <p className="mt-2 text-sm text-slate-300">{venue.description}</p>
-            <p className="mt-3 flex items-center gap-1.5 text-xs text-slate-300">
-              <MapPin className="h-3.5 w-3.5 text-[#A3E635]" />
-              {venue.address || `${venue.locality}, ${venue.city}`} ·{" "}
-              {venue.timezone}
+            <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-200">
+              {venue.description}
+            </p>
+            <p className="mt-3 flex items-center gap-1.5 text-xs text-slate-200">
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-[#A3E635]" />
+              {venue.address || `${venue.locality}, ${venue.city}`}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {venue.lat !== null && venue.lng !== null && (
+            {(venue.googleMapsUrl || (venue.lat !== null && venue.lng !== null)) && (
               <a
-                href={`https://www.google.com/maps/search/?api=1&query=${venue.lat},${venue.lng}`}
+                href={
+                  venue.googleMapsUrl ||
+                  `https://www.google.com/maps/search/?api=1&query=${venue.lat},${venue.lng}`
+                }
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#A3E635] px-4 py-2.5 text-xs font-extrabold text-[#0F172A] hover:bg-[#84CC16]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#A3E635] px-4 py-2.5 text-xs font-bold text-[#0F172A] transition hover:bg-[#84CC16]"
               >
-                <MapPin className="h-4 w-4" /> Directions
+                <MapPin className="h-4 w-4" /> Open in Google Maps
               </a>
             )}
             {venue.supportPhone && (
               <a
                 href={`tel:${venue.supportPhone}`}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-600 bg-[#1E293B] px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-700"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-[#0F172A]/80 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#0F172A]"
               >
-                <Phone className="h-4 w-4" /> Call Venue
+                <Phone className="h-4 w-4" /> Call Ground
               </a>
             )}
           </div>
@@ -448,24 +529,22 @@ export function VenueDetailClient({
       </section>
 
       {createdBooking && (
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
           <div className="flex items-center gap-2.5">
             <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-700" />
             <div>
               <p className="text-sm font-bold">
-                Request submitted: {createdBooking.bookingCode} (
-                {createdBooking.status})
+                Request sent · {createdBooking.bookingCode}
               </p>
               <p className="text-xs text-emerald-800">
-                Awaiting manual venue approval (~
-                {venue.policies.approvalDeadlineMinutes} min). Rejected or
-                unanswered requests receive a 100% refund.
+                The turf manager usually confirms within{" "}
+                {venue.policies.approvalDeadlineMinutes} min. Full refund if declined.
               </p>
             </div>
           </div>
           <Link
             href="/bookings"
-            className="rounded-xl bg-[#0F172A] px-4 py-2 text-xs font-bold text-[#A3E635]"
+            className="rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-bold text-white"
           >
             View My Bookings
           </Link>
@@ -478,37 +557,18 @@ export function VenueDetailClient({
         </div>
       )}
 
-      {/* Policy Banner */}
-      <section className="mt-5 grid gap-4 md:grid-cols-3">
-        <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-4 md:col-span-2">
-          <p className="flex items-center gap-1.5 text-xs font-bold text-blue-900">
-            <ShieldCheck className="h-4 w-4" /> Mandatory Manual Approval (~
-            {venue.policies.approvalDeadlineMinutes} min deadline)
-          </p>
-          <p className="mt-1 text-xs leading-relaxed text-blue-800">
-            Every booking request requires manual approval from the venue owner
-            or authorized manager. Paying a reservation fee never bypasses
-            approval — rejected or unanswered requests are refunded 100%.
-          </p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4">
-          <p className="flex items-center gap-1.5 text-xs font-bold text-[#0F172A]">
-            <Clock className="h-4 w-4 text-[#4D7C0F]" /> Cancellation Refunds
-          </p>
-          <p className="mt-1 text-xs text-slate-600">
-            Pending: 100% · &gt;24h: 100% · 4–24h: 50% · &lt;4h: 0%
-          </p>
-        </div>
-      </section>
-
       {/* Package Picker */}
-      <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
+      <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
         <h2 className="font-display text-lg font-extrabold text-[#0F172A]">
-          1. Select Package / Physical Resource
+          1. Choose a ground
         </h2>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {packages.map((p) => {
             const active = p.id === selectedPkgId;
+            const discountPct =
+              p.bundleMultiplier < 1
+                ? Math.round((1 - p.bundleMultiplier) * 100)
+                : 0;
             return (
               <button
                 key={p.id}
@@ -522,18 +582,31 @@ export function VenueDetailClient({
                 className={`rounded-xl border p-4 text-left transition ${
                   active
                     ? "border-[#0F172A] bg-[#0F172A] text-white"
-                    : "border-slate-200 bg-slate-50 text-[#0F172A] hover:border-[#84CC16]"
+                    : "border-slate-200 bg-slate-50 text-[#0F172A] hover:border-slate-400"
                 }`}
               >
-                <p className="font-bold">{p.name}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-bold">{p.name}</p>
+                  {discountPct > 0 && (
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                        active
+                          ? "bg-[#A3E635] text-[#0F172A]"
+                          : "bg-[#ECFCCB] text-[#3F6212]"
+                      }`}
+                    >
+                      {discountPct}% off
+                    </span>
+                  )}
+                </div>
                 <p
                   className={`mt-1 text-xs ${
                     active ? "text-slate-300" : "text-slate-600"
                   }`}
                 >
                   {p.isWholeVenue
-                    ? "Whole venue (locks all grounds atomically)"
-                    : `${p.resourceIds.length} physical resource${p.resourceIds.length === 1 ? "" : "s"}`}
+                    ? "Full arena · All pitches combined"
+                    : `${p.resourceIds.length} pitch${p.resourceIds.length === 1 ? "" : "es"}`}
                 </p>
               </button>
             );
@@ -542,27 +615,26 @@ export function VenueDetailClient({
       </section>
 
       {/* Date Strip & Interactive Slot Grid */}
-      <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
+      <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-display text-lg font-extrabold text-[#0F172A]">
-              2. Pick Date &amp; Time Range (15s auto-refresh)
+              2. Pick your slot
             </h2>
             <p className="text-xs text-slate-500">
-              Tap any open slot (default {stepLabel}), then tap a later slot or
-              use +{stepLabel} to extend up to{" "}
+              Tap an open hour, then tap a later hour or use +{stepLabel} to extend up to{" "}
               {venue.policies.maxBookingMinutes / 60} hrs.
             </p>
           </div>
           <button
             type="button"
             onClick={() => void fetchAvail(selectedDate)}
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
             />
-            Refresh
+            Live
           </button>
         </div>
 
@@ -605,6 +677,9 @@ export function VenueDetailClient({
                   ? SLOT_STYLE.SELECTED
                   : (SLOT_STYLE[rawStatus] ?? SLOT_STYLE.PAST);
                 const rate = pkgAvail?.slotRates[idx]?.ratePerHourPaise ?? 0;
+                const slotPricePaise = Math.round(
+                  (rate * venue.policies.slotStepMinutes) / 60
+                );
                 const clickable = rawStatus === "AVAILABLE";
 
                 return (
@@ -626,7 +701,9 @@ export function VenueDetailClient({
                       {isSelected
                         ? "Picked"
                         : rawStatus === "AVAILABLE" && rate > 0
-                          ? `₹${Math.round(rate / 100)}/hr`
+                          ? venue.policies.slotStepMinutes === 60
+                            ? `₹${Math.round(slotPricePaise / 100)}/hr`
+                            : `₹${Math.round(slotPricePaise / 100)}/${venue.policies.slotStepMinutes}m`
                           : style!.label}
                     </p>
                   </button>
@@ -637,11 +714,29 @@ export function VenueDetailClient({
         )}
       </section>
 
+      {/* Quiet Booking Notes */}
+      <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+        <h2 className="font-display text-sm font-bold text-[#0F172A]">
+          Good to know
+        </h2>
+        <div className="mt-2 grid gap-3 text-xs text-slate-600 sm:grid-cols-2">
+          <p>
+            <span className="font-semibold text-[#0F172A]">Confirmation:</span>{" "}
+            Every request is confirmed personally by the turf manager (usually within{" "}
+            {venue.policies.approvalDeadlineMinutes} min). Full refund if unavailable.
+          </p>
+          <p>
+            <span className="font-semibold text-[#0F172A]">Cancellations:</span>{" "}
+            Before approval: 100% · 24h+: 100% · 4–24h: 50% · Under 4h: 0%.
+          </p>
+        </div>
+      </section>
+
       {/* Verified Reviews */}
       {recentReviews.length > 0 && (
-        <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
+        <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
           <h2 className="font-display text-lg font-extrabold text-[#0F172A]">
-            Verified Reviews ({venue.ratingCount})
+            Player reviews ({venue.ratingCount})
           </h2>
           <div className="mt-3 space-y-3">
             {recentReviews.map((r) => (
@@ -652,9 +747,9 @@ export function VenueDetailClient({
                 <p className="inline-flex items-center gap-1 text-xs font-bold text-[#3F6212]">
                   <Star className="h-3.5 w-3.5 fill-current" /> {r.rating} / 5
                 </p>
-                <p className="mt-1 text-sm text-slate-700">
-                  {r.comment || "Verified completed booking."}
-                </p>
+                {r.comment && (
+                  <p className="mt-1 text-sm text-slate-700">{r.comment}</p>
+                )}
               </div>
             ))}
           </div>
@@ -677,8 +772,8 @@ export function VenueDetailClient({
                   {formatTime(avail.slotsMeta[startIdx]!.startAtIso, venue.timezone)}{" "}
                   – {formatTime(avail.slotsMeta[endIdx]!.endAtIso, venue.timezone)}
                   {quote.suggestedReservationFeePaise > 0 && payFee
-                    ? ` · Fee ${formatInr(quote.suggestedReservationFeePaise)} deducted (Remaining ${formatInr(quote.remainingPayableIfFeePaidPaise)})`
-                    : " · Postpaid (pay after playing)"}
+                    ? ` · Advance ${formatInr(quote.suggestedReservationFeePaise)} off bill (Balance ${formatInr(quote.remainingPayableIfFeePaidPaise)})`
+                    : " · Pay at the ground"}
                 </p>
               </div>
 
@@ -719,13 +814,13 @@ export function VenueDetailClient({
               type="button"
               disabled={submitting}
               onClick={() => void submitRequest()}
-              className="rounded-xl bg-[#A3E635] px-5 py-3 text-sm font-extrabold text-[#0F172A] transition hover:bg-[#84CC16] disabled:opacity-60"
+              className="rounded-lg bg-[#A3E635] px-5 py-3 text-sm font-bold text-[#0F172A] transition hover:bg-[#84CC16] disabled:opacity-60"
             >
               {submitting
-                ? "Submitting..."
+                ? "Requesting..."
                 : user
-                  ? "Submit Booking Request"
-                  : "Sign In & Request"}
+                  ? `Request ${formatTime(avail.slotsMeta[startIdx]!.startAtIso, venue.timezone)}–${formatTime(avail.slotsMeta[endIdx]!.endAtIso, venue.timezone)}`
+                  : "Sign in to book"}
             </button>
           </div>
         </div>
@@ -733,6 +828,7 @@ export function VenueDetailClient({
 
       <MobileLoginModal
         open={loginOpen}
+        initialStep={loginStep}
         onClose={() => setLoginOpen(false)}
         onSuccess={(loggedIn) => {
           setUser(loggedIn);

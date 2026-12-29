@@ -171,6 +171,30 @@ export const env = {
   get TWILIO_FROM_NUMBER() {
     return readLiveEnv().TWILIO_FROM_NUMBER;
   },
+  get GOOGLE_CLIENT_ID() {
+    return (
+      process.env.GOOGLE_CLIENT_ID?.trim() ||
+      process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() ||
+      ""
+    );
+  },
+  get GOOGLE_ALLOWED_CLIENT_IDS(): string[] {
+    const rawCsv = (process.env.GOOGLE_ALLOWED_CLIENT_IDS ?? "").trim();
+    const list = rawCsv
+      ? rawCsv.split(",").map((s) => s.trim()).filter(Boolean)
+      : [];
+    const primary =
+      process.env.GOOGLE_CLIENT_ID?.trim() ||
+      process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() ||
+      "";
+    if (primary && !list.includes(primary)) {
+      list.unshift(primary);
+    }
+    return list;
+  },
+  get isGoogleAuthEnabled() {
+    return this.GOOGLE_ALLOWED_CLIENT_IDS.length > 0;
+  },
   isProd,
   get hasExternalPostgres() {
     return Boolean(process.env.DATABASE_URL?.trim());

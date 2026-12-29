@@ -77,8 +77,8 @@ async function resolveScheduleForDate(
   const picked = specific ?? fallback;
 
   if (!picked) {
-    // Sensible default when venue schedule hasn't been customized yet
-    return { openMinuteOfDay: 330, totalOperatingMinutes: 1200, isClosed: false };
+    // Common default turf hours: 05:00 AM -> 01:00 AM next day (20 x 1-hr slots)
+    return { openMinuteOfDay: 300, totalOperatingMinutes: 1200, isClosed: false };
   }
   return {
     openMinuteOfDay: picked.openMinuteOfDay,
@@ -199,9 +199,17 @@ export async function submitBookingRequest(
     .select()
     .from(users)
     .where(eq(users.id, params.customerId));
-  if (!customer || customer.isBlocked) {
+  if (!customer || customer.isBlocked || customer.deletedAt) {
     throw new AppError("Customer account cannot create bookings.", 403, "USER_BLOCKED");
   }
+  if (!customer.phoneE164) {
+    throw new AppError(
+      "Please verify your mobile number before booking (required for Cashfree UPI checkout and venue contact).",
+      400,
+      "PHONE_REQUIRED"
+    );
+  }
+  const customerPhoneE164 = customer.phoneE164;
 
   const [venue] = await db
     .select()
@@ -369,7 +377,7 @@ export async function submitBookingRequest(
         customerId: customer.id,
         source: "ONLINE",
         customerName: customer.username || "Player",
-        customerPhone: customer.phoneE164,
+        customerPhone: customerPhoneE164,
         venueTimezone: venue.timezone,
         businessDate: params.businessDate,
         startAt: params.startAt,

@@ -2,18 +2,16 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { users } from "@/db/schema";
-import { getCurrentUser } from "@/lib/auth";
+import { requireCustomerAuth } from "@/lib/marketplace/auth-guard";
 import { profileUpdateSchema } from "@/lib/validation";
-import { AppError, assertSameOrigin, jsonError } from "@/lib/http";
+import { assertSameOrigin, jsonError } from "@/lib/http";
 
 export async function PATCH(req: Request) {
   try {
     assertSameOrigin(req);
-    const user = await getCurrentUser();
-    if (!user) throw new AppError("Please sign in first.", 401, "UNAUTHORIZED");
-
-    const body = profileUpdateSchema.parse(await req.json());
     const db = await getDb();
+    const user = await requireCustomerAuth(req, db);
+    const body = profileUpdateSchema.parse(await req.json());
 
     const [updated] = await db
       .update(users)
@@ -24,8 +22,14 @@ export async function PATCH(req: Request) {
     return NextResponse.json({
       user: {
         id: updated!.id,
+        role: "CUSTOMER",
         phoneE164: updated!.phoneE164,
+        email: updated!.email,
+        avatarUrl: updated!.avatarUrl,
+        authProvider: updated!.authProvider,
         username: updated!.username,
+        needsUsername: !updated!.username,
+        needsPhone: !updated!.phoneE164,
       },
     });
   } catch (err) {

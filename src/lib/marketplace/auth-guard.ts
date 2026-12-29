@@ -17,7 +17,9 @@ import type { AdminActor } from "./permissions";
 
 export interface ResolvedCustomerAuth {
   id: string;
-  phoneE164: string;
+  phoneE164: string | null;
+  email: string | null;
+  avatarUrl: string | null;
   username: string | null;
   authMode: "BEARER" | "COOKIE";
 }
@@ -40,6 +42,8 @@ export async function requireCustomerAuth(
       .select({
         id: users.id,
         phoneE164: users.phoneE164,
+        email: users.email,
+        avatarUrl: users.avatarUrl,
         username: users.username,
         isBlocked: users.isBlocked,
         deletedAt: users.deletedAt,
@@ -52,6 +56,8 @@ export async function requireCustomerAuth(
     return {
       id: u.id,
       phoneE164: u.phoneE164,
+      email: u.email,
+      avatarUrl: u.avatarUrl,
       username: u.username,
       authMode: "BEARER",
     };
@@ -64,6 +70,8 @@ export async function requireCustomerAuth(
   return {
     id: cookieUser.id,
     phoneE164: cookieUser.phoneE164,
+    email: cookieUser.email,
+    avatarUrl: cookieUser.avatarUrl,
     username: cookieUser.username,
     authMode: "COOKIE",
   };
@@ -183,6 +191,9 @@ export async function deleteCustomerAccountSafely(
       .update(users)
       .set({
         phoneE164: `deleted:${customerId}`,
+        email: `deleted:${customerId}@deleted.invalid`,
+        googleSub: null,
+        avatarUrl: null,
         username: "Deleted User",
         isBlocked: true,
         deletedAt: now,

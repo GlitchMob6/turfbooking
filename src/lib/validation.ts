@@ -143,7 +143,9 @@ export const staffCreateSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
   name: z.string().trim().min(2).max(60),
   phoneE164: z.string().trim().max(20).optional(),
-  role: z.enum(["SUPER_ADMIN", "STAFF"]),
+  role: z.enum(["SUPER_ADMIN", "MANAGER", "STAFF"]),
+  venueId: z.string().uuid().optional().nullable(),
+  permissions: z.array(z.string().min(2).max(40)).optional(),
   password: z
     .string()
     .min(10, "Password must be at least 10 characters.")
@@ -155,6 +157,6 @@ export const staffCreateSchema = z.object({
 
 export const staffPatchSchema = z.object({
   isActive: z.boolean().optional(),
-  role: z.enum(["SUPER_ADMIN", "STAFF"]).optional(),
+  role: z.enum(["SUPER_ADMIN", "MANAGER", "STAFF"]).optional(),
   newPassword: z.string().min(10).max(128).optional(),
 });

@@ -8,7 +8,10 @@ import { generateSessionToken, hashSessionToken } from "./crypto";
 
 export interface AuthenticatedUser {
   id: string;
-  phoneE164: string;
+  phoneE164: string | null;
+  email: string | null;
+  avatarUrl: string | null;
+  authProvider: "PHONE_OTP" | "GOOGLE" | "BOTH";
   username: string | null;
   isBlocked: boolean;
   noShowCount: number;
@@ -77,6 +80,9 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
       sessionId: sessions.id,
       id: users.id,
       phoneE164: users.phoneE164,
+      email: users.email,
+      avatarUrl: users.avatarUrl,
+      authProvider: users.authProvider,
       username: users.username,
       isBlocked: users.isBlocked,
       noShowCount: users.noShowCount,

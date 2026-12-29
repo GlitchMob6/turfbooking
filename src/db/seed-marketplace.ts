@@ -136,13 +136,14 @@ export async function seedMarketplaceDemo(
       ownerId: ownerNorth.id,
       slug: "skyline-cricket-park",
       name: "Skyline Cricket Park",
-      city: "Pune",
-      locality: "Baner",
-      address: "Plot 14, Sports Boulevard, Baner, Pune",
-      lat: "18.5590",
-      lng: "73.7868",
+      city: "Nashik",
+      locality: "College Road",
+      address: "Near Kulkarni Garden, College Road, Nashik",
+      lat: "19.9990",
+      lng: "73.7556",
       description:
-        "Championship-grade cricket grounds with glare-free LED floodlights, spectator seating, and shaded team dugouts.",
+        "Open floodlit turf pitches right off College Road. Dedicated parking inside the gate, cold drinking water, and stepped seating between overs.",
+      photos: ["/venues/nashik-college-road.jpg"],
       amenities: ["Floodlights", "Parking", "Washrooms", "Drinking Water", "Cafeteria"],
       supportPhone: "+919800010101",
       ratingAvg: "4.85",
@@ -165,13 +166,14 @@ export async function seedMarketplaceDemo(
       ownerId: ownerNorth.id,
       slug: "metro-box-arena",
       name: "Metro Box Arena",
-      city: "Pune",
-      locality: "Wakad",
-      address: "Sector 8, Datta Mandir Road, Wakad, Pune",
-      lat: "18.5980",
-      lng: "73.7620",
+      city: "Nashik",
+      locality: "Gangapur Road",
+      address: "Opposite Jehan Circle, Gangapur Road, Nashik",
+      lat: "20.0110",
+      lng: "73.7495",
       description:
-        "Fast-paced box cricket courts ideal for corporate leagues, evening knockouts, and weekend tournaments.",
+        "High-roof enclosed box cricket courts with even overhead LED lighting for soft and tennis ball games. Popular for 6v6 evening and office knockouts.",
+      photos: ["/venues/nashik-gangapur-road.jpg"],
       amenities: ["Floodlights", "Parking", "Scoreboard", "Locker Area"],
       supportPhone: "+919800010202",
       ratingAvg: "4.60",
@@ -193,13 +195,14 @@ export async function seedMarketplaceDemo(
       ownerId: ownerSouth.id,
       slug: "boundary-hub-turf",
       name: "Boundary Hub Turf",
-      city: "Mumbai",
-      locality: "Andheri West",
-      address: "Link Road Extension, Andheri West, Mumbai",
-      lat: "19.1364",
-      lng: "72.8296",
+      city: "Nashik",
+      locality: "Indira Nagar",
+      address: "Near Lekha Nagar Ground, Indira Nagar, Nashik",
+      lat: "19.9690",
+      lng: "73.7810",
       description:
-        "Rooftop stadium-lit cricket turf with pro-weave shock-pad grass, live score mount, and easy metro access.",
+        "Breezy rooftop turf with thick shock-pad grass and tall perimeter netting. Quick access from Mumbai Naka and open past midnight every day.",
+      photos: ["/venues/nashik-indira-nagar.jpg"],
       amenities: ["Floodlights", "Washrooms", "Drinking Water", "First Aid"],
       supportPhone: "+919800010303",
       ratingAvg: "4.92",
@@ -281,6 +284,7 @@ export async function seedMarketplaceDemo(
         .set({
           address: spec.address,
           description: spec.description,
+          photos: spec.photos,
           amenities: spec.amenities,
           lat: spec.lat,
           lng: spec.lng,
@@ -342,59 +346,85 @@ export async function seedMarketplaceDemo(
       }
 
       log(`Seeded venue: ${spec.name} (${spec.city})`);
-    } else if (
-      venue.slotStepMinutes !== spec.slotStepMinutes ||
-      venue.minBookingMinutes !== spec.minBookingMinutes
-    ) {
-      await db
-        .update(venues)
-        .set({
-          slotStepMinutes: spec.slotStepMinutes,
-          minBookingMinutes: spec.minBookingMinutes,
-        })
-        .where(eq(venues.id, venue.id));
+    } else {
+      // Keep existing seeded venues aligned with Nashik relocation & local photos
+      const needsLocationOrPhotoSync =
+        venue.city !== spec.city ||
+        venue.locality !== spec.locality ||
+        venue.address !== spec.address ||
+        venue.description !== spec.description ||
+        JSON.stringify(venue.photos) !== JSON.stringify(spec.photos);
 
-      const existingScheds = await db
-        .select()
-        .from(venueSchedules)
-        .where(eq(venueSchedules.venueId, venue.id));
-      const defaultSched = existingScheds.find((s) => s.dayOfWeek === null);
-      if (defaultSched) {
+      if (needsLocationOrPhotoSync) {
         await db
-          .update(venueSchedules)
+          .update(venues)
           .set({
+            city: spec.city,
+            locality: spec.locality,
+            address: spec.address,
+            lat: spec.lat,
+            lng: spec.lng,
+            description: spec.description,
+            photos: spec.photos,
+          })
+          .where(eq(venues.id, venue.id));
+        log(`Updated demo venue to Nashik: ${spec.name} (${spec.locality})`);
+      }
+
+      if (
+        venue.slotStepMinutes !== spec.slotStepMinutes ||
+        venue.minBookingMinutes !== spec.minBookingMinutes
+      ) {
+        await db
+          .update(venues)
+          .set({
+            slotStepMinutes: spec.slotStepMinutes,
+            minBookingMinutes: spec.minBookingMinutes,
+          })
+          .where(eq(venues.id, venue.id));
+
+        const existingScheds = await db
+          .select()
+          .from(venueSchedules)
+          .where(eq(venueSchedules.venueId, venue.id));
+        const defaultSched = existingScheds.find((s) => s.dayOfWeek === null);
+        if (defaultSched) {
+          await db
+            .update(venueSchedules)
+            .set({
+              openMinuteOfDay: spec.openMin,
+              totalOperatingMinutes: spec.totalMin,
+            })
+            .where(eq(venueSchedules.id, defaultSched.id));
+        } else {
+          await db.insert(venueSchedules).values({
+            venueId: venue.id,
+            dayOfWeek: null,
             openMinuteOfDay: spec.openMin,
             totalOperatingMinutes: spec.totalMin,
-          })
-          .where(eq(venueSchedules.id, defaultSched.id));
-      } else {
-        await db.insert(venueSchedules).values({
-          venueId: venue.id,
-          dayOfWeek: null,
-          openMinuteOfDay: spec.openMin,
-          totalOperatingMinutes: spec.totalMin,
-        });
-      }
-
-      const existingRules = await db
-        .select()
-        .from(venuePricingRules)
-        .where(eq(venuePricingRules.venueId, venue.id));
-      for (const seedRow of seedPricingRows) {
-        const match = existingRules.find(
-          (r) => r.label === seedRow.label && r.dayType === seedRow.dayType
-        );
-        if (match) {
-          await db
-            .update(venuePricingRules)
-            .set({
-              startMinute: seedRow.startMinute,
-              endMinute: seedRow.endMinute,
-            })
-            .where(eq(venuePricingRules.id, match.id));
+          });
         }
+
+        const existingRules = await db
+          .select()
+          .from(venuePricingRules)
+          .where(eq(venuePricingRules.venueId, venue.id));
+        for (const seedRow of seedPricingRows) {
+          const match = existingRules.find(
+            (r) => r.label === seedRow.label && r.dayType === seedRow.dayType
+          );
+          if (match) {
+            await db
+              .update(venuePricingRules)
+              .set({
+                startMinute: seedRow.startMinute,
+                endMinute: seedRow.endMinute,
+              })
+              .where(eq(venuePricingRules.id, match.id));
+          }
+        }
+        log(`Updated demo schedule to 1-hr slots (05:00–01:00): ${spec.name}`);
       }
-      log(`Updated demo schedule to 1-hr slots (05:00–01:00): ${spec.name}`);
     }
 
     venueIdBySlug.set(spec.slug, venue.id);

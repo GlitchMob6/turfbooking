@@ -5,12 +5,12 @@ const isCloudflareBuild = process.env.CLOUDFLARE_BUILD === "1";
 
 const cspHeader = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://sdk.cashfree.com https://checkout.razorpay.com",
-  "style-src 'self' 'unsafe-inline'",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://accounts.google.com https://sdk.cashfree.com https://checkout.razorpay.com",
+  "style-src 'self' 'unsafe-inline' https://accounts.google.com",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  "connect-src 'self' https://api.cashfree.com https://sandbox.cashfree.com https://api.razorpay.com https://lumberjack.razorpay.com",
-  "frame-src https://api.cashfree.com https://sandbox.cashfree.com https://api.razorpay.com https://checkout.razorpay.com",
+  "connect-src 'self' https://accounts.google.com https://api.cashfree.com https://sandbox.cashfree.com https://api.razorpay.com https://lumberjack.razorpay.com",
+  "frame-src https://accounts.google.com https://api.cashfree.com https://sandbox.cashfree.com https://api.razorpay.com https://checkout.razorpay.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

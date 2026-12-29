@@ -8,8 +8,10 @@ export const dynamic = "force-dynamic";
 
 export default async function VenueDetailPage(ctx: {
   params: Promise<{ idOrSlug: string }>;
+  searchParams: Promise<{ date?: string; pkg?: string; slot?: string }>;
 }) {
   const { idOrSlug } = await ctx.params;
+  const query = await ctx.searchParams;
   const db = await getDb();
 
   let detail;
@@ -20,12 +22,15 @@ export default async function VenueDetailPage(ctx: {
   }
 
   return (
-    <div className="min-h-screen bg-[#F4F6F9]">
+    <div className="min-h-screen bg-[#F7F8FA]">
       <BytHeader />
       <VenueDetailClient
         venue={detail.venue}
         packages={detail.packages}
         recentReviews={detail.recentReviews}
+        initialDate={query.date}
+        initialPkgId={query.pkg}
+        initialSlotIso={query.slot}
       />
     </div>
   );

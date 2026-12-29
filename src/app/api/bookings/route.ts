@@ -76,6 +76,13 @@ export async function POST(req: Request) {
     if (!user.username) {
       throw new AppError("Please set your display name before booking.", 400, "USERNAME_REQUIRED");
     }
+    if (!user.phoneE164) {
+      throw new AppError(
+        "Please verify your mobile number before booking (required for payment and venue contact).",
+        400,
+        "PHONE_REQUIRED"
+      );
+    }
 
     const ip = getClientIp(req);
     const rl = await checkRateLimit(`book:${user.id}:${ip}`, 15, 60);

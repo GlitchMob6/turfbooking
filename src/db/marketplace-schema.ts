@@ -136,6 +136,7 @@ export const venues = pgTable(
     address: text("address").notNull().default(""),
     city: text("city").notNull().default(""),
     locality: text("locality").notNull().default(""),
+    googleMapsUrl: text("google_maps_url"),
     lat: numeric("lat", { precision: 9, scale: 6 }),
     lng: numeric("lng", { precision: 9, scale: 6 }),
     timezone: text("timezone").notNull().default("Asia/Kolkata"),
