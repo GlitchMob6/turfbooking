@@ -28,10 +28,10 @@ export const DEFAULT_PLATFORM_POLICIES: Record<
   { value: unknown; description: string }
 > = {
   brand_name: {
-    value: "Bookyourplace",
+    value: "BookYourPlay",
     description: "Marketplace display brand name",
   },
-  short_name: { value: "BYT", description: "Short brand code" },
+  short_name: { value: "BYP", description: "Short brand code" },
   mvp_sport: { value: "cricket", description: "Default MVP sport slug" },
   default_approval_deadline_minutes: {
     value: 15,

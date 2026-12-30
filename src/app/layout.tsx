@@ -23,9 +23,13 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Bookyourplace — Book Cricket Turfs in Nashik",
+  title: "BookYourPlay — Book Cricket Turfs in Nashik",
   description:
     "Check live hourly cricket turf slots across Nashik. Pick your ground, confirm your hour, and pay at the venue.",
+  icons: {
+    icon: "/brand/byp-icon.png",
+    apple: "/brand/byp-icon.png",
+  },
 };
 
 export default function RootLayout({

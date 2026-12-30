@@ -7,7 +7,11 @@ export async function GET() {
   try {
     const db = await getDb();
     const config = await getPublicPlatformConfig(db);
-    return NextResponse.json(config);
+    return NextResponse.json(config, {
+      headers: {
+        "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+      },
+    });
   } catch (err) {
     return jsonError(err);
   }

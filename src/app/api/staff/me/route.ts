@@ -33,7 +33,16 @@ export async function GET(req: Request) {
         role: actor.role,
         email: actor.email,
         name: actor.name,
-        assignedVenues: assignments,
+        assignedVenues: assignments.map((a) => {
+          const perms = Array.isArray(a.permissions) ? a.permissions : [];
+          return {
+            ...a,
+            permissions:
+              perms.includes("bookings.view") && !perms.includes("bookings.approve")
+                ? [...perms, "bookings.approve"]
+                : perms,
+          };
+        }),
       },
     });
   } catch (err) {

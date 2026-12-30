@@ -26,6 +26,7 @@ export const MANAGER_PERMISSIONS = [
 
 export const STAFF_PERMISSIONS = [
   "bookings.view",
+  "bookings.approve",
   "bookings.manage",
   "checkin.qr",
   "collections.record",
@@ -53,7 +54,7 @@ export function canAccessMobileApp(role: MarketplaceRole): boolean {
 export function assertMobileRoleAllowed(role: MarketplaceRole): void {
   if (!canAccessMobileApp(role)) {
     throw new AppError(
-      "Please use the Bookyourplace Web Portal for this role.",
+      "Please use the BookYourPlay Web Portal for this role.",
       403,
       "MOBILE_ROLE_NOT_ALLOWED"
     );
@@ -63,7 +64,7 @@ export function assertMobileRoleAllowed(role: MarketplaceRole): void {
 export function assertSuperAdmin(actor: AdminActor): void {
   if (actor.role !== "SUPER_ADMIN") {
     throw new AppError(
-      "Only Bookyourplace Super Admin can perform this action.",
+      "Only BookYourPlay Super Admin can perform this action.",
       403,
       "PERMISSION_DENIED"
     );
@@ -185,7 +186,12 @@ export async function assertVenuePermission(
   }
 
   const perms = Array.isArray(assignment.permissions) ? assignment.permissions : [];
-  if (!perms.includes(requiredPermission)) {
+  // Assigned STAFF with bookings.view can approve/decline requests for their assigned venue
+  const implicitlyGranted =
+    actor.role === "STAFF" &&
+    requiredPermission === "bookings.approve" &&
+    perms.includes("bookings.view");
+  if (!perms.includes(requiredPermission) && !implicitlyGranted) {
     throw new AppError(
       `Missing required permission: ${requiredPermission}.`,
       403,

@@ -236,8 +236,64 @@ export function VenueBuilderPanel({
 
   async function saveCard(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
     setMsg(null);
+    const trimmedSlug = slug.trim().toLowerCase();
+    if (name.trim().length < 2) {
+      setMsg({ type: "err", text: "Venue name must be at least 2 characters." });
+      return;
+    }
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(trimmedSlug) || trimmedSlug.length < 3) {
+      setMsg({
+        type: "err",
+        text: "URL slug must be at least 3 chars using lowercase letters, numbers, and hyphens only.",
+      });
+      return;
+    }
+    if (supportPhone.trim() && !/^\+?[\d\s-]{8,20}$/.test(supportPhone.trim())) {
+      setMsg({ type: "err", text: "Enter a valid support phone number (8–20 digits)." });
+      return;
+    }
+    const photosList = photosText
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const p of photosList) {
+      try {
+        const u = new URL(p);
+        if (u.protocol !== "https:") throw new Error("not https");
+      } catch {
+        setMsg({
+          type: "err",
+          text: `Invalid photo URL "${p}". Every photo URL must start with https://.`,
+        });
+        return;
+      }
+    }
+    const stepNum = Number(slotStep) || 60;
+    const minNum = Number(minBooking) || 60;
+    const maxNum = Number(maxBooking) || 360;
+    const advNum = Number(advanceDays) || 7;
+    const appNum = Number(approvalMin) || 15;
+    if (appNum < 5 || appNum > 120) {
+      setMsg({ type: "err", text: "Approval deadline must be between 5 and 120 minutes." });
+      return;
+    }
+    if (advNum < 1 || advNum > 60) {
+      setMsg({ type: "err", text: "Advance booking window must be between 1 and 60 days." });
+      return;
+    }
+    if (minNum > maxNum) {
+      setMsg({ type: "err", text: "Minimum booking duration cannot exceed maximum duration." });
+      return;
+    }
+    if (minNum % stepNum !== 0 || maxNum % stepNum !== 0) {
+      setMsg({
+        type: "err",
+        text: `Min (${minNum}m) and Max (${maxNum}m) durations must be multiples of Slot size (${stepNum}m).`,
+      });
+      return;
+    }
+    setBusy(true);
     try {
       const photos = photosText
         .split(/\r?\n/)
@@ -310,8 +366,16 @@ export function VenueBuilderPanel({
 
   async function addGround(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
     setMsg(null);
+    if (resCode.trim().length < 1 || resCode.trim().length > 20) {
+      setMsg({ type: "err", text: "Ground code must be 1–20 characters (e.g. G1)." });
+      return;
+    }
+    if (resName.trim().length < 2) {
+      setMsg({ type: "err", text: "Ground name must be at least 2 characters." });
+      return;
+    }
+    setBusy(true);
     try {
       const res = await fetch(`/api/owner/venues/${venueId}/resources`, {
         method: "POST",
@@ -342,8 +406,25 @@ export function VenueBuilderPanel({
 
   async function addPackage(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
     setMsg(null);
+    if (pkgCode.trim().length < 2) {
+      setMsg({ type: "err", text: "Package code must be at least 2 characters." });
+      return;
+    }
+    if (pkgName.trim().length < 2) {
+      setMsg({ type: "err", text: "Package name must be at least 2 characters." });
+      return;
+    }
+    const mult = Number(pkgMultiplier);
+    if (!Number.isFinite(mult) || mult < 0.5 || mult > 3) {
+      setMsg({ type: "err", text: "Bundle multiplier must be between 0.5 and 3.0." });
+      return;
+    }
+    if (!pkgWhole && pkgResourceIds.length === 0) {
+      setMsg({ type: "err", text: "Select at least one ground or enable Whole Venue Package." });
+      return;
+    }
+    setBusy(true);
     try {
       const res = await fetch(`/api/owner/venues/${venueId}/packages`, {
         method: "POST",
@@ -406,8 +487,36 @@ export function VenueBuilderPanel({
 
   async function addPricingRule(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
     setMsg(null);
+    const startNum = Number(startOffset);
+    const endNum = Number(endOffset);
+    const rateNum = Number(rateRupees);
+    if (
+      !Number.isFinite(startNum) ||
+      !Number.isFinite(endNum) ||
+      startNum < 0 ||
+      endNum > 1440 ||
+      startNum >= endNum
+    ) {
+      setMsg({
+        type: "err",
+        text: "Start offset must be less than end offset within 0–1440 minutes (e.g. 0 to 1200).",
+      });
+      return;
+    }
+    if (!Number.isFinite(rateNum) || rateNum < 100) {
+      setMsg({ type: "err", text: "Hourly rate must be at least ₹100." });
+      return;
+    }
+    if (priceLabel.trim().length < 2) {
+      setMsg({ type: "err", text: "Pricing rule label must be at least 2 characters." });
+      return;
+    }
+    if (priceReason.trim().length < 3) {
+      setMsg({ type: "err", text: "Enter an audit reason (min 3 characters)." });
+      return;
+    }
+    setBusy(true);
     try {
       const res = await fetch(`/api/owner/venues/${venueId}/pricing`, {
         method: "POST",
@@ -742,6 +851,34 @@ export function VenueBuilderPanel({
 
           <div className="space-y-3">
             <h3 className="text-sm font-bold text-slate-900">Pricing Rules ({pricingRules.length})</h3>
+            {(() => {
+              const defSched = schedules.find((s) => s.dayOfWeek === null);
+              if (!defSched) return null;
+              const maxEnd = defSched.totalOperatingMinutes;
+              const covered = (dt: "WEEKDAY" | "WEEKEND") => {
+                const rules = pricingRules
+                  .filter((r) => r.dayType === dt)
+                  .sort((a, b) => a.startMinute - b.startMinute);
+                let cursor = 0;
+                for (const r of rules) {
+                  if (r.startMinute > cursor) break;
+                  if (r.endMinute > cursor) cursor = r.endMinute;
+                }
+                return cursor;
+              };
+              const wdEnd = covered("WEEKDAY");
+              const weEnd = covered("WEEKEND");
+              if (wdEnd >= maxEnd && weEnd >= maxEnd) return null;
+              return (
+                <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900">
+                  <strong>Pricing gap detected:</strong> Operating hours run{" "}
+                  <strong>0–{maxEnd}m</strong>, but{" "}
+                  {wdEnd < maxEnd ? `WEEKDAY stops at ${wdEnd}m ` : ""}
+                  {weEnd < maxEnd ? `WEEKEND stops at ${weEnd}m` : ""}. Slots
+                  after those offsets will show <em>No rate</em> until covered!
+                </div>
+              );
+            })()}
             <p className="text-[11px] text-slate-500">
               Enter the rate per <strong>full hour (₹/hr)</strong>. With 60-min slots (default), 1 slot = exact hourly rate entered below. (If using 30-min slots, each half-hour slot is automatically half.)
             </p>

@@ -90,7 +90,7 @@ export async function POST(req: Request) {
       if (existing) {
         if (existing.isBlocked || existing.deletedAt) {
           throw new AppError(
-            "This account is suspended. Contact Bookyourplace support.",
+            "This account is suspended. Contact BookYourPlay support.",
             403,
             "USER_BLOCKED"
           );

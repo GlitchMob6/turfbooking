@@ -225,7 +225,7 @@ export async function computeMarketplaceQuote(
     const matched = pkgRule ?? defaultRule;
     if (!matched) {
       throw new AppError(
-        `No active pricing rule configured for ${dayType} slot offset ${offset} min.`,
+        `No pricing rule covers this time slot (${dayType}, offset ${offset} min). Extend the venue's pricing rules to cover all operating hours.`,
         400,
         "VALIDATION_ERROR"
       );

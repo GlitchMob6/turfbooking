@@ -1,5 +1,5 @@
 export const APP_CONFIG = {
-  brandName: process.env.NEXT_PUBLIC_BRAND_NAME || "GreenPitch Arena",
+  brandName: process.env.NEXT_PUBLIC_BRAND_NAME || "BookYourPlay",
   supportPhone: process.env.NEXT_PUBLIC_SUPPORT_PHONE || "+919876543210",
   timezone: "Asia/Kolkata",
   istOffsetMinutes: 330, // UTC+05:30

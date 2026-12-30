@@ -27,6 +27,7 @@ import {
   assertVenuePermission,
   type AdminActor,
 } from "./permissions";
+import { notifyVenueTeamOfRequest } from "./notifications";
 import {
   computeCommissionPaise,
   computeCustomerCancelRefundPercent,
@@ -432,6 +433,17 @@ export async function submitBookingRequest(
     return inserted!;
   });
 
+  if (booking.status === "PENDING_APPROVAL") {
+    await notifyVenueTeamOfRequest(db, {
+      bookingId: booking.id,
+      bookingCode: booking.bookingCode,
+      venueId: booking.venueId,
+      customerName: booking.customerName,
+      businessDate: booking.businessDate,
+      totalPaise: booking.totalPaise,
+    });
+  }
+
   return { booking, deduplicated: false };
 }
 
@@ -454,7 +466,7 @@ export async function markReservationFeeCaptured(
 ) {
   const now = params.now ?? new Date();
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [booking] = await tx
       .select()
       .from(marketplaceBookings)
@@ -542,6 +554,19 @@ export async function markReservationFeeCaptured(
 
     return { booking: updated!, outcome: "MOVED_TO_PENDING_APPROVAL" as const };
   });
+
+  if (result.outcome === "MOVED_TO_PENDING_APPROVAL") {
+    await notifyVenueTeamOfRequest(db, {
+      bookingId: result.booking.id,
+      bookingCode: result.booking.bookingCode,
+      venueId: result.booking.venueId,
+      customerName: result.booking.customerName,
+      businessDate: result.booking.businessDate,
+      totalPaise: result.booking.totalPaise,
+    });
+  }
+
+  return result;
 }
 
 /**

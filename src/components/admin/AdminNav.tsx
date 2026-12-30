@@ -8,6 +8,7 @@ import {
   IndianRupee,
   Settings,
   Users,
+  UserCheck,
   History,
   LogOut,
   ExternalLink,
@@ -29,7 +30,8 @@ export function AdminNav({ admin }: Props) {
   const items = [
     { href: "/admin", label: "Floor Grid", icon: LayoutGrid, superOnly: false },
     { href: "/admin/bookings", label: "All Bookings", icon: ListChecks, superOnly: false },
-    { href: "/admin/marketplace", label: "BYT Marketplace", icon: Shield, superOnly: true },
+    { href: "/admin/marketplace", label: "BYP Marketplace", icon: Shield, superOnly: true },
+    { href: "/admin/users", label: "User Database", icon: UserCheck, superOnly: true },
     { href: "/admin/pricing", label: "Pricing Rules", icon: IndianRupee, superOnly: true },
     { href: "/admin/settings", label: "Settings", icon: Settings, superOnly: true },
     { href: "/admin/staff", label: "Staff Accounts", icon: Users, superOnly: true },
@@ -50,7 +52,7 @@ export function AdminNav({ admin }: Props) {
             <Shield className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-sm font-bold text-slate-900">GreenPitch Ops</p>
+            <p className="text-sm font-bold text-slate-900">BookYourPlay Ops</p>
             <p className="text-[11px] font-medium text-emerald-700">
               {admin.role === "SUPER_ADMIN" ? "Super Admin" : "Ground Staff"}
             </p>

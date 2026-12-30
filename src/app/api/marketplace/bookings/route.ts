@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { marketplaceBookings } from "@/db/schema";
+import { marketplaceBookings, venues } from "@/db/schema";
 import { createCashfreeOrder } from "@/lib/cashfree";
 import { jsonError } from "@/lib/http";
 import { requireCustomerAuth } from "@/lib/marketplace/auth-guard";
@@ -24,15 +24,22 @@ export async function GET(req: Request) {
     const db = await getDb();
     const auth = await requireCustomerAuth(req, db);
     const items = await db
-      .select()
+      .select({
+        booking: marketplaceBookings,
+        venueName: venues.name,
+        venueSlug: venues.slug,
+      })
       .from(marketplaceBookings)
+      .leftJoin(venues, eq(marketplaceBookings.venueId, venues.id))
       .where(eq(marketplaceBookings.customerId, auth.id))
       .orderBy(desc(marketplaceBookings.createdAt))
       .limit(50);
 
     return NextResponse.json({
-      items: items.map((b) => ({
+      items: items.map(({ booking: b, venueName, venueSlug }) => ({
         ...b,
+        venueName: venueName ?? "",
+        venueSlug: venueSlug ?? "",
         qrPayload:
           b.status === "APPROVED" ||
           b.status === "ATTENDANCE_CONFIRMED" ||

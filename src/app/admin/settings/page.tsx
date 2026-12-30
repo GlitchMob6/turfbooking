@@ -32,8 +32,42 @@ export default function AdminSettingsPage() {
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (!settings) return;
-    setSaving(true);
     setMsg(null);
+    if (settings.brand_name.trim().length < 2 || settings.brand_name.trim().length > 60) {
+      setMsg({ type: "err", text: "Brand name must be between 2 and 60 characters." });
+      return;
+    }
+    if (
+      settings.support_phone.trim() &&
+      !/^\+?[\d\s-]{8,20}$/.test(settings.support_phone.trim())
+    ) {
+      setMsg({ type: "err", text: "Enter a valid support phone number (8–20 digits)." });
+      return;
+    }
+    if (settings.booking_days_ahead < 1 || settings.booking_days_ahead > 30) {
+      setMsg({ type: "err", text: "Pre-booking days ahead must be between 1 and 30." });
+      return;
+    }
+    if (settings.hold_duration_minutes < 3 || settings.hold_duration_minutes > 30) {
+      setMsg({ type: "err", text: "Hold duration must be between 3 and 30 minutes." });
+      return;
+    }
+    if (
+      settings.max_unpaid_bookings_per_user < 1 ||
+      settings.max_unpaid_bookings_per_user > 10
+    ) {
+      setMsg({ type: "err", text: "Max unpaid bookings per user must be between 1 and 10." });
+      return;
+    }
+    if (settings.cancel_cutoff_hours < 0 || settings.cancel_cutoff_hours > 72) {
+      setMsg({ type: "err", text: "Cancel cutoff must be between 0 and 72 hours." });
+      return;
+    }
+    if (settings.refund_fee_percent < 0 || settings.refund_fee_percent > 50) {
+      setMsg({ type: "err", text: "Refund fee percent must be between 0 and 50%." });
+      return;
+    }
+    setSaving(true);
     try {
       const res = await fetch("/api/admin/settings", {
         method: "PUT",

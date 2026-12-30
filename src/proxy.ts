@@ -18,7 +18,12 @@ export function proxy(req: NextRequest) {
   const res = NextResponse.next();
   if (pathname.startsWith("/api/")) {
     res.headers.set("X-Content-Type-Options", "nosniff");
-    res.headers.set("Cache-Control", "no-store");
+    const isPublicCatalogRead =
+      req.method === "GET" &&
+      (pathname === "/api/config" || pathname === "/api/venues");
+    if (!isPublicCatalogRead) {
+      res.headers.set("Cache-Control", "no-store");
+    }
   }
   return res;
 }

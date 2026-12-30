@@ -81,7 +81,7 @@ export async function getDbRuntime(): Promise<DbRuntime> {
         "Missing PostgreSQL connection string on Cloudflare Workers. Bind HYPERDRIVE or set DATABASE_URL secret."
       );
     }
-    return createPostgresRuntime(cfConn, { max: 1 });
+    return createPostgresRuntime(cfConn, { max: 5 });
   }
 
   if (!globalForDb.__gpDbRuntimePromise) {

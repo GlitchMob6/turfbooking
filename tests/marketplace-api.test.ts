@@ -162,8 +162,8 @@ describe("Bookyourplace (BYT) Phase 4 — Discovery, Package Availability & Acco
   it("returns BYT public platform config with Cashfree & highest-rated default sort", async () => {
     const { db } = await getDbRuntime();
     const cfg = await getPublicPlatformConfig(db);
-    expect(cfg.brandName).toBe("Bookyourplace");
-    expect(cfg.shortName).toBe("BYT");
+    expect(cfg.brandName).toBe("BookYourPlay");
+    expect(cfg.shortName).toBe("BYP");
     expect(cfg.mvpSport).toBe("cricket");
     expect(cfg.discovery.defaultSort).toBe("rating_desc");
     expect(cfg.payments.provider).toBe("CASHFREE");

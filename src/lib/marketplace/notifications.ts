@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { AppDb } from "@/db";
-import { deviceTokens } from "@/db/schema";
+import { deviceTokens, owners, roleAssignments, venues } from "@/db/schema";
 
 export type NotificationType =
   | "BOOKING_REQUEST_RECEIVED"
@@ -110,4 +110,67 @@ export async function dispatchNotificationToSubject(
   }
 
   return { delivered, mode: "fcm" };
+}
+
+/**
+ * Notifies a venue's Owner plus all active assigned Managers and Staff when a
+ * booking request enters PENDING_APPROVAL. Never throws so booking creation
+ * stays atomic even when push delivery fails or FCM is unconfigured.
+ */
+export async function notifyVenueTeamOfRequest(
+  db: AppDb,
+  params: {
+    bookingId: string;
+    bookingCode: string;
+    venueId: string;
+    customerName: string;
+    businessDate: string;
+    totalPaise: number;
+  }
+): Promise<{ notifiedAdminCount: number; delivered: number }> {
+  try {
+    const [venueRow] = await db
+      .select({
+        venueName: venues.name,
+        ownerAdminUserId: owners.adminUserId,
+      })
+      .from(venues)
+      .innerJoin(owners, eq(venues.ownerId, owners.id))
+      .where(eq(venues.id, params.venueId));
+
+    const assigned = await db
+      .select({ adminUserId: roleAssignments.adminUserId })
+      .from(roleAssignments)
+      .where(
+        and(
+          eq(roleAssignments.venueId, params.venueId),
+          eq(roleAssignments.isActive, true)
+        )
+      );
+
+    const adminIds = new Set<string>();
+    if (venueRow?.ownerAdminUserId) adminIds.add(venueRow.ownerAdminUserId);
+    for (const a of assigned) adminIds.add(a.adminUserId);
+
+    const amount = `₹${Math.round(params.totalPaise / 100).toLocaleString("en-IN")}`;
+    let delivered = 0;
+    for (const adminId of adminIds) {
+      const res = await dispatchNotificationToSubject(db, {
+        subjectType: "ADMIN",
+        subjectId: adminId,
+        payload: {
+          type: "BOOKING_REQUEST_RECEIVED",
+          title: `New Request · ${venueRow?.venueName ?? "Venue"}`,
+          body: `${params.customerName} requested ${params.businessDate} (${amount}) · ${params.bookingCode}. Tap to approve or decline.`,
+          bookingId: params.bookingId,
+          route: `/staff/bookings/${params.bookingId}`,
+        },
+      });
+      delivered += res.delivered;
+    }
+
+    return { notifiedAdminCount: adminIds.size, delivered };
+  } catch {
+    return { notifiedAdminCount: 0, delivered: 0 };
+  }
 }

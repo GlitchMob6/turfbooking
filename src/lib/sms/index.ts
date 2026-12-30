@@ -47,7 +47,7 @@ export async function sendOtpSms(
     const body = new URLSearchParams({
       To: phoneE164,
       From: env.TWILIO_FROM_NUMBER,
-      Body: `Your GreenPitch Arena login OTP is ${code}. Valid for 5 minutes. Do not share.`,
+      Body: `Your BookYourPlay verification OTP is ${code}. Valid for 5 minutes. Do not share.`,
     });
     const res = await fetch(
       `https://api.twilio.com/2010-04-01/Accounts/${env.TWILIO_ACCOUNT_SID}/Messages.json`,

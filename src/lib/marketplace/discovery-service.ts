@@ -47,9 +47,16 @@ export async function getPublicPlatformConfig(db: AppDb) {
   const map: Record<string, unknown> = {};
   for (const r of rows) map[r.key] = r.value;
 
+  const rawBrand = String(map.brand_name ?? "BookYourPlay");
+  const rawShort = String(map.short_name ?? "BYP");
+  const brandName = /^bookyourplace$/i.test(rawBrand.trim())
+    ? "BookYourPlay"
+    : rawBrand;
+  const shortName = /^byt$/i.test(rawShort.trim()) ? "BYP" : rawShort;
+
   return {
-    brandName: String(map.brand_name ?? "Bookyourplace"),
-    shortName: String(map.short_name ?? "BYT"),
+    brandName,
+    shortName,
     supportPhone: String(map.support_phone ?? ""),
     defaultTimezone: "Asia/Kolkata",
     mvpSport: String(map.mvp_sport ?? "cricket"),
@@ -210,6 +217,7 @@ export async function searchPublicVenues(
       startingPricePaise,
       reservationFeeMode: v.reservationFeeMode,
       approvalDeadlineMinutes: v.approvalDeadlineMinutes,
+      slotStepMinutes: v.slotStepMinutes,
       distanceKm,
     };
   });
@@ -492,25 +500,45 @@ export async function getVenueAvailability(
     });
 
     const slotRates = slotsMeta.map((s) => {
-      const rule =
-        vRules.find(
-          (r) =>
-            r.packageId === p.id &&
-            r.dayType === dayType &&
-            s.offsetMinutes >= r.startMinute &&
-            s.offsetMinutes < r.endMinute
-        ) ??
-        vRules.find(
-          (r) =>
-            !r.packageId &&
-            !r.resourceId &&
-            r.dayType === dayType &&
-            s.offsetMinutes >= r.startMinute &&
-            s.offsetMinutes < r.endMinute
-        );
+      const pkgRule = vRules.find(
+        (r) =>
+          r.packageId === p.id &&
+          r.dayType === dayType &&
+          s.offsetMinutes >= r.startMinute &&
+          s.offsetMinutes < r.endMinute
+      );
+      const defaultRule = vRules.find(
+        (r) =>
+          !r.packageId &&
+          !r.resourceId &&
+          r.dayType === dayType &&
+          s.offsetMinutes >= r.startMinute &&
+          s.offsetMinutes < r.endMinute
+      );
+      const rule = pkgRule ?? defaultRule;
+      const baseRatePerHourPaise = rule?.ratePerHourPaise ?? 0;
+      const resourceFactor = pkgRule ? 1 : Math.max(1, resIds.length);
+      const segmentPaise = Math.round(
+        (baseRatePerHourPaise * venue.slotStepMinutes) / 60
+      );
+      const baseSlotPaise = segmentPaise * resourceFactor;
+      const mult = Number(p.bundleMultiplier ?? 1);
+      const applyMult =
+        Number.isFinite(mult) && mult > 0 && mult !== 1 && resIds.length > 1;
+      const effectiveSlotPricePaise = applyMult
+        ? Math.round(Math.round(baseSlotPaise * mult) / 100) * 100
+        : baseSlotPaise;
+      const effectiveRatePerHourPaise =
+        venue.slotStepMinutes > 0
+          ? Math.round((effectiveSlotPricePaise * 60) / venue.slotStepMinutes)
+          : effectiveSlotPricePaise;
+
       return {
         offsetMinutes: s.offsetMinutes,
-        ratePerHourPaise: rule?.ratePerHourPaise ?? 0,
+        ratePerHourPaise: baseRatePerHourPaise,
+        effectiveRatePerHourPaise,
+        effectiveSlotPricePaise,
+        resourceFactor,
         isPeak: rule?.isPeak ?? false,
       };
     });
@@ -520,6 +548,7 @@ export async function getVenueAvailability(
       code: p.code,
       name: p.name,
       isWholeVenue: p.isWholeVenue,
+      bundleMultiplier: Number(p.bundleMultiplier ?? 1),
       resourceIds: resIds,
       slotStatuses,
       slotRates,

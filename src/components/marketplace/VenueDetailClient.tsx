@@ -13,10 +13,8 @@ import {
   RefreshCw,
   Star,
 } from "lucide-react";
-import {
-  MobileLoginModal,
-  type ClientUser,
-} from "@/components/auth/MobileLoginModal";
+import { useRouter } from "next/navigation";
+import { MobileLoginModal, type ClientUser } from "@/components/auth/MobileLoginModal";
 
 interface PackageItem {
   id: string;
@@ -84,7 +82,13 @@ interface AvailabilityData {
   packages: Array<{
     id: string;
     slotStatuses: string[];
-    slotRates: Array<{ ratePerHourPaise: number; isPeak: boolean }>;
+    slotRates: Array<{
+      ratePerHourPaise: number;
+      effectiveRatePerHourPaise?: number;
+      effectiveSlotPricePaise?: number;
+      resourceFactor?: number;
+      isPeak: boolean;
+    }>;
   }>;
 }
 
@@ -101,13 +105,15 @@ function formatInr(paise: number): string {
 }
 
 function formatTime(iso: string, tz: string): string {
-  const formatted = new Intl.DateTimeFormat("en-GB", {
-    hour: "2-digit",
+  return new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
     minute: "2-digit",
-    hour12: false,
+    hour12: true,
     timeZone: tz,
-  }).format(new Date(iso));
-  return formatted.replace(/^0(?=\d:)/, "");
+  })
+    .format(new Date(iso))
+    .replace(/\s+/g, "")
+    .toLowerCase();
 }
 
 function formatSlotBlockLabel(
@@ -115,29 +121,7 @@ function formatSlotBlockLabel(
   endIso: string,
   tz: string
 ): string {
-  const start = new Date(startIso);
-  const end = new Date(endIso);
-  const diffMin = Math.round((end.getTime() - start.getTime()) / 60_000);
-  const fmtParts = (d: Date) =>
-    new Intl.DateTimeFormat("en-GB", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-      timeZone: tz,
-    })
-      .format(d)
-      .split(":")
-      .map(Number);
-  const [sh = 0, sm = 0] = fmtParts(start);
-  const [eh = 0, em = 0] = fmtParts(end);
-
-  if (diffMin === 60 && sm === 0 && em === 0) {
-    const startH = sh === 24 || sh === 0 ? "00" : String(sh);
-    const endH =
-      eh === 24 || eh === 0 ? "00" : sh === 0 && eh === 1 ? "01" : String(eh);
-    return `${startH}–${endH}`;
-  }
-  return `${formatTime(startIso, tz)}–${formatTime(endIso, tz)}`;
+  return `${formatTime(startIso, tz)} to ${formatTime(endIso, tz)}`;
 }
 
 function formatDateChip(dateStr: string): string {
@@ -201,7 +185,7 @@ export function VenueDetailClient({
   const [payFee, setPayFee] = useState(
     venue.policies.reservationFeeMode === "MANDATORY"
   );
-  const [notes, setNotes] = useState("");
+  const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -325,9 +309,17 @@ export function VenueDetailClient({
       if (res.ok) {
         const q = (await res.json()) as QuoteData;
         setQuote(q);
+        setError(null);
         if (q.reservationFeeMode === "MANDATORY") setPayFee(true);
       } else {
         setQuote(null);
+        const errData = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setError(
+          errData?.error ||
+            "No pricing rule is configured for this time slot yet."
+        );
       }
     },
     [avail, selectedPkgId, venue.id]
@@ -402,7 +394,7 @@ export function VenueDetailClient({
     void fetchQuoteForRange(startIdx, nextEnd);
   }
 
-  async function submitRequest() {
+  function submitRequest() {
     if (!avail || !selectedPkgId || startIdx === null || endIdx === null) return;
     if (!user) {
       setLoginStep("PHONE");
@@ -414,49 +406,22 @@ export function VenueDetailClient({
       setLoginOpen(true);
       return;
     }
+    const pkg = packages.find((p) => p.id === selectedPkgId);
+    const params = new URLSearchParams({
+      venueId: venue.id,
+      venueSlug: venue.slug,
+      venueName: venue.name,
+      packageId: selectedPkgId,
+      packageName: pkg?.name ?? "Selected Package",
+      date: avail.businessDate,
+      startAt: avail.slotsMeta[startIdx]!.startAtIso,
+      endAt: avail.slotsMeta[endIdx]!.endAtIso,
+      tz: venue.timezone,
+      payFee: payFee ? "1" : "0",
+    });
     setSubmitting(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/marketplace/bookings", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Idempotency-Key": crypto.randomUUID(),
-        },
-        body: JSON.stringify({
-          venueId: venue.id,
-          packageId: selectedPkgId,
-          businessDate: avail.businessDate,
-          startAt: avail.slotsMeta[startIdx]!.startAtIso,
-          endAt: avail.slotsMeta[endIdx]!.endAtIso,
-          payReservationFee: payFee,
-          notes: notes.trim() || undefined,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        if (data.code === "PHONE_REQUIRED") {
-          setLoginStep("LINK_PHONE");
-          setLoginOpen(true);
-          return;
-        }
-        throw new Error(data.error || "Could not submit booking request.");
-      }
-      setCreatedBooking({
-        bookingCode: data.booking.bookingCode,
-        status: data.booking.status,
-      });
-      setStartIdx(null);
-      setEndIdx(null);
-      setQuote(null);
-      setNotes("");
-      await fetchAvail(selectedDate);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Booking request failed.");
-      await fetchAvail(selectedDate);
-    } finally {
-      setSubmitting(false);
-    }
+    setCreatedBooking(null);
+    router.push(`/checkout?${params.toString()}`);
   }
 
   return (
@@ -676,11 +641,12 @@ export function VenueDetailClient({
                 const style = isSelected
                   ? SLOT_STYLE.SELECTED
                   : (SLOT_STYLE[rawStatus] ?? SLOT_STYLE.PAST);
-                const rate = pkgAvail?.slotRates[idx]?.ratePerHourPaise ?? 0;
-                const slotPricePaise = Math.round(
-                  (rate * venue.policies.slotStepMinutes) / 60
-                );
-                const clickable = rawStatus === "AVAILABLE";
+                const slotRate = pkgAvail?.slotRates[idx];
+                const rate = slotRate?.ratePerHourPaise ?? 0;
+                const slotPricePaise =
+                  slotRate?.effectiveSlotPricePaise ??
+                  Math.round((rate * venue.policies.slotStepMinutes) / 60);
+                const clickable = rawStatus === "AVAILABLE" && rate > 0;
 
                 return (
                   <button
@@ -700,10 +666,12 @@ export function VenueDetailClient({
                     <p className="mt-0.5 text-[10px] font-semibold">
                       {isSelected
                         ? "Picked"
-                        : rawStatus === "AVAILABLE" && rate > 0
-                          ? venue.policies.slotStepMinutes === 60
-                            ? `₹${Math.round(slotPricePaise / 100)}/hr`
-                            : `₹${Math.round(slotPricePaise / 100)}/${venue.policies.slotStepMinutes}m`
+                        : rawStatus === "AVAILABLE"
+                          ? rate > 0
+                            ? venue.policies.slotStepMinutes === 60
+                              ? `₹${Math.round(slotPricePaise / 100)}/hr`
+                              : `₹${Math.round(slotPricePaise / 100)}/${venue.policies.slotStepMinutes}m`
+                            : "No rate"
                           : style!.label}
                     </p>
                   </button>
@@ -770,7 +738,7 @@ export function VenueDetailClient({
                 </p>
                 <p className="text-[11px] text-slate-300">
                   {formatTime(avail.slotsMeta[startIdx]!.startAtIso, venue.timezone)}{" "}
-                  – {formatTime(avail.slotsMeta[endIdx]!.endAtIso, venue.timezone)}
+                  to {formatTime(avail.slotsMeta[endIdx]!.endAtIso, venue.timezone)}
                   {quote.suggestedReservationFeePaise > 0 && payFee
                     ? ` · Advance ${formatInr(quote.suggestedReservationFeePaise)} off bill (Balance ${formatInr(quote.remainingPayableIfFeePaidPaise)})`
                     : " · Pay at the ground"}
@@ -819,7 +787,7 @@ export function VenueDetailClient({
               {submitting
                 ? "Requesting..."
                 : user
-                  ? `Request ${formatTime(avail.slotsMeta[startIdx]!.startAtIso, venue.timezone)}–${formatTime(avail.slotsMeta[endIdx]!.endAtIso, venue.timezone)}`
+                  ? `Request ${formatTime(avail.slotsMeta[startIdx]!.startAtIso, venue.timezone)} to ${formatTime(avail.slotsMeta[endIdx]!.endAtIso, venue.timezone)}`
                   : "Sign in to book"}
             </button>
           </div>

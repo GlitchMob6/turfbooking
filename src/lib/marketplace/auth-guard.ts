@@ -90,7 +90,7 @@ export async function requireAdminActorAuth(
   if (bearer) {
     if (bearer.role !== "STAFF") {
       throw new AppError(
-        "Please use the Bookyourplace Web Portal for this role.",
+        "Please use the BookYourPlay Web Portal for this role.",
         403,
         "MOBILE_ROLE_NOT_ALLOWED"
       );

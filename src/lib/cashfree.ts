@@ -155,7 +155,7 @@ export async function issueCashfreeRefund(params: {
       body: JSON.stringify({
         refund_id: params.refundId,
         refund_amount: Number((params.amountPaise / 100).toFixed(2)),
-        refund_note: params.note ?? "Bookyourplace reservation fee refund",
+        refund_note: params.note ?? "BookYourPlay reservation fee refund",
       }),
     }
   );
@@ -172,6 +172,58 @@ export async function issueCashfreeRefund(params: {
   return {
     cfRefundId: String(data.cf_refund_id ?? params.refundId),
     status: data.refund_status ?? "PENDING",
+    mock: false,
+  };
+}
+
+/**
+ * Checks Cashfree PG for a captured payment on the given order ID.
+ * Used by POST /api/marketplace/bookings/[id]/verify-payment to reconcile
+ * payments immediately after client checkout returns (alongside webhook).
+ */
+export async function fetchCashfreeOrderPaymentStatus(orderId: string): Promise<{
+  paid: boolean;
+  cfPaymentId?: string;
+  paidAmountPaise?: number;
+  mock: boolean;
+}> {
+  if (env.isCashfreeMock || orderId.startsWith("cf_mock_")) {
+    return { paid: false, mock: true };
+  }
+
+  const res = await fetch(
+    `${cashfreeBaseUrl()}/orders/${encodeURIComponent(orderId)}/payments`,
+    {
+      method: "GET",
+      headers: {
+        "x-api-version": CASHFREE_API_VERSION,
+        "x-client-id": env.CASHFREE_APP_ID,
+        "x-client-secret": env.CASHFREE_SECRET_KEY,
+      },
+    }
+  );
+  if (!res.ok) {
+    return { paid: false, mock: false };
+  }
+
+  const paymentsList = (await res.json()) as Array<{
+    cf_payment_id?: string | number;
+    payment_status?: string;
+    payment_amount?: number;
+  }>;
+  if (!Array.isArray(paymentsList)) {
+    return { paid: false, mock: false };
+  }
+
+  const success = paymentsList.find((p) => p.payment_status === "SUCCESS");
+  if (!success || !success.cf_payment_id) {
+    return { paid: false, mock: false };
+  }
+
+  return {
+    paid: true,
+    cfPaymentId: String(success.cf_payment_id),
+    paidAmountPaise: Math.round(Number(success.payment_amount ?? 0) * 100),
     mock: false,
   };
 }

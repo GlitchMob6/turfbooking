@@ -101,8 +101,24 @@ export function SuperAdminMarketplaceClient() {
 
   async function createOwner(e: React.FormEvent) {
     e.preventDefault();
-    setCreatingOwner(true);
     setMsg(null);
+    if (ownerName.trim().length < 2) {
+      setMsg({ type: "err", text: "Owner full name must be at least 2 characters." });
+      return;
+    }
+    if (ownerBusiness.trim().length < 2) {
+      setMsg({ type: "err", text: "Business name must be at least 2 characters." });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail.trim())) {
+      setMsg({ type: "err", text: "Enter a valid owner email address." });
+      return;
+    }
+    if (ownerPassword.length < 10) {
+      setMsg({ type: "err", text: "Owner password must be at least 10 characters." });
+      return;
+    }
+    setCreatingOwner(true);
     try {
       const res = await fetch("/api/admin/owners", {
         method: "POST",
@@ -136,8 +152,32 @@ export function SuperAdminMarketplaceClient() {
 
   async function registerVenue(e: React.FormEvent) {
     e.preventDefault();
-    setCreatingVenue(true);
     setMsg(null);
+    const trimmedSlug = venueSlug.trim().toLowerCase();
+    if (!venueOwnerId) {
+      setMsg({ type: "err", text: "Select an owner before creating a venue." });
+      return;
+    }
+    if (venueName.trim().length < 2) {
+      setMsg({ type: "err", text: "Venue name must be at least 2 characters." });
+      return;
+    }
+    if (
+      trimmedSlug.length < 3 ||
+      trimmedSlug.length > 80 ||
+      !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(trimmedSlug)
+    ) {
+      setMsg({
+        type: "err",
+        text: "URL slug must be 3–80 chars using lowercase letters, numbers, and hyphens only (e.g. sai-sports-turf). Photo URLs belong inside the Card Builder.",
+      });
+      return;
+    }
+    if (venueCity.trim() && venueCity.trim().length < 2) {
+      setMsg({ type: "err", text: "City must be at least 2 characters if provided." });
+      return;
+    }
+    setCreatingVenue(true);
     try {
       const res = await fetch("/api/admin/venues", {
         method: "POST",
@@ -226,7 +266,7 @@ export function SuperAdminMarketplaceClient() {
     <div className="space-y-6">
       <header className="rounded-2xl bg-[#0F172A] px-6 py-5 text-white">
         <p className="text-xs font-semibold uppercase tracking-wider text-[#A3E635]">
-          Bookyourplace (BYT) · Super Admin Marketplace Console
+          BookYourPlay (BYP) · Super Admin Marketplace Console
         </p>
         <h1 className="mt-1 text-2xl font-bold">
           Owners, Venues, Disputes &amp; Commission Ledger

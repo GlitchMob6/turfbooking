@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Bell,
   CheckCircle2,
   XCircle,
   RefreshCw,
@@ -94,7 +95,11 @@ export function OwnerPortalClient({
   role: string;
 }) {
   const router = useRouter();
-  const canApprove = role === "OWNER" || role === "MANAGER" || role === "SUPER_ADMIN";
+  const canApprove =
+    role === "OWNER" ||
+    role === "MANAGER" ||
+    role === "STAFF" ||
+    role === "SUPER_ADMIN";
 
   const [venues, setVenues] = useState<VenueRow[]>([]);
   const [venueId, setVenueId] = useState("");
@@ -106,26 +111,109 @@ export function OwnerPortalClient({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [search, setSearch] = useState("");
+  const [alertsEnabled, setAlertsEnabled] = useState(false);
+  const [newRequestAlert, setNewRequestAlert] = useState<string | null>(null);
+  const knownPendingRef = useRef<Set<string> | null>(null);
 
-  const loadBookings = useCallback(async (vId: string) => {
-    if (!vId) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const endpoint =
-        role === "STAFF"
-          ? `/api/staff/bookings?venueId=${encodeURIComponent(vId)}`
-          : `/api/owner/bookings?venueId=${encodeURIComponent(vId)}`;
-      const res = await fetch(endpoint, { cache: "no-store" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to load bookings");
-      setBookings((data.items || []) as BookingRow[]);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Error loading bookings");
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      "Notification" in window &&
+      Notification.permission === "granted"
+    ) {
+      setTimeout(() => setAlertsEnabled(true), 0);
     }
-  }, [role]);
+  }, []);
+
+  function playAlertChime() {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.frequency.setValueAtTime(1175, ctx.currentTime + 0.12);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.36);
+    } catch {
+      // Audio autoplay restrictions are harmless
+    }
+  }
+
+  async function enableAlerts() {
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      setNotice("Browser notifications are not supported on this device.");
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    setAlertsEnabled(perm === "granted");
+    if (perm === "granted") {
+      setNotice("Live booking request alerts enabled!");
+      playAlertChime();
+    }
+  }
+
+  const loadBookings = useCallback(
+    async (vId: string, silent = false) => {
+      if (!vId) return;
+      if (!silent) setLoading(true);
+      setError(null);
+      try {
+        const endpoint =
+          role === "STAFF"
+            ? `/api/staff/bookings?venueId=${encodeURIComponent(vId)}`
+            : `/api/owner/bookings?venueId=${encodeURIComponent(vId)}`;
+        const res = await fetch(endpoint, { cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to load bookings");
+        const rows = (data.items || []) as BookingRow[];
+        setBookings(rows);
+
+        const pendingNow = rows.filter((b) => b.status === "PENDING_APPROVAL");
+        const currentIds = new Set(pendingNow.map((b) => b.id));
+        if (knownPendingRef.current === null) {
+          knownPendingRef.current = currentIds;
+        } else {
+          const fresh = pendingNow.filter(
+            (b) => !knownPendingRef.current!.has(b.id)
+          );
+          knownPendingRef.current = currentIds;
+          if (fresh.length > 0) {
+            const latest = fresh[0]!;
+            const msg = `${fresh.length} new booking request${fresh.length > 1 ? "s" : ""}: ${latest.bookingCode} (${latest.customerName} · ${formatInr(latest.totalPaise)})`;
+            setNewRequestAlert(msg);
+            playAlertChime();
+            if (
+              typeof window !== "undefined" &&
+              "Notification" in window &&
+              Notification.permission === "granted"
+            ) {
+              new Notification("New Turf Booking Request", {
+                body: msg,
+                tag: `byt-req-${latest.id}`,
+              });
+            }
+          }
+        }
+      } catch (e) {
+        if (!silent) {
+          setError(e instanceof Error ? e.message : "Error loading bookings");
+        }
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [role]
+  );
 
   useEffect(() => {
     let active = true;
@@ -152,10 +240,17 @@ export function OwnerPortalClient({
 
   useEffect(() => {
     if (!venueId) return;
+    knownPendingRef.current = null;
     const t = setTimeout(() => {
       void loadBookings(venueId);
     }, 0);
-    return () => clearTimeout(t);
+    const poll = setInterval(() => {
+      void loadBookings(venueId, true);
+    }, 15_000);
+    return () => {
+      clearTimeout(t);
+      clearInterval(poll);
+    };
   }, [venueId, loadBookings]);
 
   async function decide(bookingId: string, action: "approve" | "reject") {
@@ -323,7 +418,7 @@ export function OwnerPortalClient({
       <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-[#0F172A] px-6 py-5 text-white">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-[#A3E635]">
-            Bookyourplace (BYT) · {role} Ops &amp; Booking Logs
+            BookYourPlay (BYP) · {role} Ops &amp; Booking Logs
           </p>
           <h1 className="mt-1 text-2xl font-bold">Welcome, {actorName}</h1>
         </div>
@@ -340,6 +435,21 @@ export function OwnerPortalClient({
                 </option>
               ))}
             </select>
+          )}
+          {pending.length > 0 && (
+            <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-extrabold text-[#0F172A]">
+              <Bell className="h-3.5 w-3.5" />
+              {pending.length} pending
+            </span>
+          )}
+          {!alertsEnabled && (
+            <button
+              type="button"
+              onClick={() => void enableAlerts()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#A3E635]/60 px-3 py-2 text-xs font-semibold text-[#A3E635] hover:bg-white/10"
+            >
+              <Bell className="h-3.5 w-3.5" /> Enable Alerts
+            </button>
           )}
           <button
             type="button"
@@ -363,6 +473,22 @@ export function OwnerPortalClient({
           </button>
         </div>
       </header>
+
+      {newRequestAlert && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-[#84CC16] bg-[#ECFCCB] px-4 py-3 text-sm font-bold text-[#3F6212]">
+          <span className="inline-flex items-center gap-2">
+            <Bell className="h-4 w-4" />
+            {newRequestAlert}
+          </span>
+          <button
+            type="button"
+            onClick={() => setNewRequestAlert(null)}
+            className="rounded-lg border border-[#4D7C0F]/30 px-2.5 py-1 text-xs font-semibold hover:bg-white/50"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {venues.length === 0 && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">

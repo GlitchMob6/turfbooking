@@ -122,6 +122,38 @@ export default function MyBookingsPage() {
     }
   }
 
+  async function verifyPayment(b: MarketplaceBookingRow) {
+    setBusyId(b.id);
+    setMessage(null);
+    try {
+      const res = await fetch(
+        `/api/marketplace/bookings/${b.id}/verify-payment`,
+        { method: "POST" }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not verify payment");
+      if (data.paid) {
+        setMessage({
+          type: "ok",
+          text: `Payment verified for ${b.bookingCode}. Now awaiting manual venue approval.`,
+        });
+      } else {
+        setMessage({
+          type: "err",
+          text: `Payment not captured yet for ${b.bookingCode}. Complete checkout or cancel to release the slot.`,
+        });
+      }
+      await loadData();
+    } catch (err) {
+      setMessage({
+        type: "err",
+        text: err instanceof Error ? err.message : "Payment check failed",
+      });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function confirmAttendance(b: MarketplaceBookingRow) {
     setBusyId(b.id);
     setMessage(null);
@@ -191,14 +223,14 @@ export default function MyBookingsPage() {
               Sign in to view your bookings
             </h2>
             <p className="mt-1 text-sm text-slate-500">
-              Log in with the mobile number you used while requesting a booking.
+              Sign in with Google to view your booking requests, status, and receipts.
             </p>
             <button
               type="button"
               onClick={() => setLoginOpen(true)}
-              className="mt-5 rounded-xl bg-[#84CC16] px-5 py-2.5 text-sm font-bold text-[#0F172A]"
+              className="mt-5 rounded-xl bg-[#A3E635] px-5 py-2.5 text-sm font-bold text-[#0F172A]"
             >
-              Login with Mobile OTP
+              Sign in with Google
             </button>
           </div>
         ) : mktBookings.length === 0 && legacyBookings.length === 0 ? (
@@ -249,7 +281,8 @@ export default function MyBookingsPage() {
                         </span>
                         <span className="flex items-center gap-1 tabular-nums">
                           <Clock className="h-3.5 w-3.5 text-[#4D7C0F]" />
-                          {formatIstTimeLabel(start)} – {formatIstTimeLabel(end)}
+                          {formatIstTimeLabel(start).replace(/\s+/g, "").toLowerCase()} to{" "}
+                          {formatIstTimeLabel(end).replace(/\s+/g, "").toLowerCase()}
                         </span>
                       </div>
                       <p className="mt-1.5 text-xs text-slate-500">
@@ -261,6 +294,16 @@ export default function MyBookingsPage() {
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
+                      {b.status === "PENDING_PAYMENT" && (
+                        <button
+                          type="button"
+                          disabled={busyId === b.id}
+                          onClick={() => void verifyPayment(b)}
+                          className="rounded-xl bg-[#A3E635] px-3 py-1.5 text-xs font-bold text-[#0F172A]"
+                        >
+                          Verify Payment
+                        </button>
+                      )}
                       {b.status === "APPROVED" && (
                         <button
                           type="button"

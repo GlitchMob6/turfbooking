@@ -38,6 +38,12 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   images: {
     unoptimized: isCloudflareBuild,
+    remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "**",
+      },
+    ],
   },
   serverExternalPackages: isCloudflareBuild
     ? ["postgres"]

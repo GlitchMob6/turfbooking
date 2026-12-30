@@ -104,7 +104,7 @@ export async function followMapsRedirects(
       method: "GET",
       redirect: "manual",
       headers: {
-        "User-Agent": "Bookyourplace/1.0 (Google Maps link resolver)",
+        "User-Agent": "BookYourPlay/1.0 (Google Maps link resolver)",
       },
     });
 
@@ -158,7 +158,7 @@ export async function reverseGeocodeNominatim(
   try {
     const res = await fetchImpl(url, {
       headers: {
-        "User-Agent": "Bookyourplace/1.0 (https://bookyourplace.app)",
+        "User-Agent": "BookYourPlay/1.0 (https://bookyourplace.app)",
         Accept: "application/json",
       },
     });

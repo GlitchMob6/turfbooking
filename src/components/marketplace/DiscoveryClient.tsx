@@ -42,15 +42,20 @@ function formatInr(paise: number): string {
   return `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
 }
 
-function formatSlotPill(slot: VenueQuickSlot): string {
-  const fmt = new Intl.DateTimeFormat("en-US", {
+function formatClock12(iso: string, tz: string): string {
+  return new Intl.DateTimeFormat("en-US", {
     hour: "numeric",
+    minute: "2-digit",
     hour12: true,
-    timeZone: slot.timezone,
-  });
-  const startLabel = fmt.format(new Date(slot.startAtIso)).replace(" ", "");
-  const endLabel = fmt.format(new Date(slot.endAtIso)).replace(" ", "");
-  return `${startLabel}–${endLabel}`;
+    timeZone: tz,
+  })
+    .format(new Date(iso))
+    .replace(/\s+/g, "")
+    .toLowerCase();
+}
+
+function formatSlotPill(slot: VenueQuickSlot): string {
+  return `${formatClock12(slot.startAtIso, slot.timezone)} to ${formatClock12(slot.endAtIso, slot.timezone)}`;
 }
 
 function buildSlotHref(slot: VenueQuickSlot): string {
@@ -233,11 +238,10 @@ export function DiscoveryClient({
                 key={am}
                 type="button"
                 onClick={() => setAmenity(active ? "" : am)}
-                className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
-                  active
+                className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${active
                     ? "border-[#0F172A] bg-[#0F172A] text-white"
                     : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"
-                }`}
+                  }`}
               >
                 {am}
               </button>
@@ -460,7 +464,7 @@ export function DiscoveryClient({
       </section>
 
       <footer className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-6 text-xs text-slate-500">
-        <span>© {new Date().getFullYear()} Bookyourplace · {activeCity}</span>
+        <span>© {new Date().getFullYear()} BookYourPlay · {activeCity}</span>
         <div className="flex items-center gap-5">
           <Link href="/bookings" className="transition hover:text-[#0F172A]">
             My Bookings

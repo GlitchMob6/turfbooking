@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -75,11 +76,18 @@ export function BytHeader() {
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <Link href="/" className="flex items-center gap-2.5">
-            <span className="inline-flex h-8 w-10 items-center justify-center rounded-lg bg-[#0F172A] text-[11px] font-extrabold tracking-wide text-[#A3E635]">
-              BYT
+            <span className="inline-flex h-8 items-center justify-center rounded-lg bg-[#0F172A] px-2">
+              <Image
+                src="/brand/byp-logo.png"
+                alt="BYP"
+                width={40}
+                height={19}
+                priority
+                className="h-[18px] w-auto object-contain"
+              />
             </span>
             <span className="font-display text-[17px] font-extrabold tracking-[-0.025em] text-[#0F172A]">
-              Bookyourplace
+              BookYourPlay
             </span>
           </Link>
 

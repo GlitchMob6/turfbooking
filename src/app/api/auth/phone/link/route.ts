@@ -77,7 +77,7 @@ export async function POST(req: Request) {
       .where(and(eq(users.phoneE164, body.phone), ne(users.id, auth.id)));
     if (phoneOwner) {
       throw new AppError(
-        "This mobile number is already linked to another Bookyourplace account. Sign in with that Google account or contact support.",
+        "This mobile number is already linked to another BookYourPlay account. Sign in with that Google account or contact support.",
         409,
         "PHONE_ALREADY_IN_USE"
       );
