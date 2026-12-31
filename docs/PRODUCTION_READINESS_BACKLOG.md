@@ -37,11 +37,11 @@
 | `BLK-11` | Composite webhook dedupe (`webhook_events`), `INR` currency check, exact amount check, out-of-order safety & late-capture refund queueing | `src/app/api/webhooks/cashfree/route.ts`, `tests/payments-webhooks.test.ts` | **IMPLEMENTED & TESTED** — uses real `2023-08-01` fields (no assumed `event_id`); duplicates return `200 { deduplicated: true }`; stale failures ignored; currency/amount mismatches blocked; late captures queue `refund_attempts`; never auto-approves | `REQUIRED` |
 | `BLK-12` | Idempotent refund orchestrator (`refund_attempts`) + reconciliation sweep | `src/lib/cashfree.ts`, `src/app/api/internal/expire-holds/route.ts` | **IMPLEMENTED & TESTED** — deterministic `refund_id`, exponential retry backoff, non-fatal cron sweep, `REFUND_STATUS_WEBHOOK` reconciliation | `REQUIRED` |
 
-### Phase 9 — Automated CI, Real PostgreSQL & Flutter API Contract Tests
-| ID | Task | Target Files | Acceptance Criteria | Class |
+### Phase 9 — Automated CI, Real PostgreSQL & Flutter API Contract Tests (IMPLEMENTED on `chore/production-readiness`)
+| ID | Task | Target Files | Status & Acceptance Criteria | Class |
 |---|---|---|---|---|
-| `BLK-13` | GitHub Actions CI with `postgres:16`, `btree_gist`, typecheck, lint, audit, migrations, tests, build, `cf:build`, Playwright E2E | `.github/workflows/ci.yml` | Full pipeline green on PR | `REQUIRED` |
-| `BLK-14` | Flutter API contract snapshot & test suite (Option B baseline + optional Option A cross-repo pinned SHA per Decision #6) | `contracts/flutter-api-contract.v1.json`, `tests/flutter-api-contract.test.ts` | Fails CI on breaking DTO, auth/refresh, quote, availability, staff, or `BYT1:` changes | `REQUIRED` |
+| `BLK-13` | GitHub Actions CI with `postgres:16`, `btree_gist`, typecheck, lint, audit, migrations, tests, build, `cf:build`, Playwright E2E | `.github/workflows/ci.yml`, `playwright.config.ts`, `tests/e2e/full-marketplace.spec.ts` | **IMPLEMENTED — REAL PG & CI EXECUTION PENDING** (`psql`/`docker` unavailable locally; CI fails if `concurrency-pg.test.ts` is skipped) | `REQUIRED` |
+| `BLK-14` | Flutter API contract snapshot & test suite (Option B versioned snapshot per Decision #6) | `contracts/flutter-api-contract.v1.json`, `tests/flutter-api-contract.test.ts` | **IMPLEMENTED & TESTED** — 4/4 tests passing covering config, venues+quickSlots, `BYT1:` QR regex/verify, mobile role gates & `410 OTP_LOGIN_DISABLED` | `REQUIRED` |
 
 ---
 
@@ -56,8 +56,8 @@
 | `HI-05` | Phase 5 | Complete mobile-first Staff Portal (`src/components/portal/staff/`): venue/date switcher, Web QR scanner (`BarcodeDetector` + manual fallback), accessible check-in/collection/variance/no-show modals | Strict assigned-venue & permission enforcement | `REQUIRED` |
 | `HI-06` | Phase 6 | Complete Super Admin Control Plane: `GET /api/admin/overview`, invite/reset UI, venue readiness gate (`PAUSED -> ACTIVE`), refund reconciliation queue, dispute resolution & manual ledger adjustments (reason required), validated policy editor, CSV exports | Incomplete venues cannot publish; all mutations audited | `REQUIRED` |
 | `HI-07` | Phase 8 | Deduplicated `notification_logs` + non-transactional retry-safe dispatch + cron status visibility | **IMPLEMENTED & TESTED** — deterministic `dedupeKey` in `expire-holds` & `notifications.ts` | `REQUIRED` |
-| `HI-08` | Phase 10 | Redacted JSON logger (`src/lib/logger.ts`), `X-Request-Id` in `src/proxy.ts`, split `/api/health` (liveness, no `razorpayMock` leak) & `/api/ready` (`503` on DB/Redis failure) | Zero secrets/PII in logs; clean readiness contract | `REQUIRED` |
-| `HI-09` | Phase 10 | Backup restoration rehearsal (`pg_dump` -> clean `postgres:16`), migration recovery drill, privacy/retention review, `scripts/reconcile-ledger.ts`, load test (p50/p95/p99), `docs/PRODUCTION_RUNBOOK.md`, `docs/RELEASE_CHECKLIST.md` | Measured RTO & reconciliation output recorded | `REQUIRED` |
+| `HI-08` | Phase 10 | Redacted JSON logger (`src/lib/logger.ts`), `X-Request-Id` in `src/proxy.ts`, split `/api/health` (liveness, no `razorpayMock` leak) & `/api/ready` (`503` on DB/Redis failure) | **IMPLEMENTED & TESTED** — `tests/reconcile-and-health.test.ts` passing | `REQUIRED` |
+| `HI-09` | Phase 10 | Ledger reconciliation (`scripts/reconcile-ledger.ts`), `docs/PRODUCTION_RUNBOOK.md`, `docs/RELEASE_CHECKLIST.md`; backup restore rehearsal & load test pending real `postgres:16` host | **IMPLEMENTED & UNIT-TESTED** — real PG backup rehearsal & load test pending target host | `REQUIRED` |
 | `HI-10` | Phase 1–2 | Enforce `limit <= 100` pagination caps across list/ledger/audit endpoints | Zero unbounded query endpoints | `REQUIRED` |
 | `HI-11` | Phase 2 | Gate legacy routes (`/legacy`, `/api/availability`, `/api/quote`, `/api/bookings/*`, `/api/webhooks/razorpay`) behind `LEGACY_ROUTES_ENABLED=false` in prod (Decision #5) | **IMPLEMENTED & TESTED** — returns `410 LEGACY_ROUTE_DISABLED` when `APP_ENV=production` | `REQUIRED` |
 | `HI-12` | Phase 2 | Apply approved Decisions #1–#4: `BR-01` (2% on total collected), `BR-03` (explicit `bookings.approve`), `BR-07` (forfeiture), `BR-08` (`<60m` skip both) | **IMPLEMENTED & TESTED** in `booking-lifecycle.ts`, `permissions.ts`, `security-phase2.test.ts`, `marketplace-lifecycle.test.ts` | `REQUIRED` |

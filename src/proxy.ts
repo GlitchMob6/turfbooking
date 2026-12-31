@@ -15,7 +15,19 @@ export function proxy(req: NextRequest) {
     }
   }
 
-  const res = NextResponse.next();
+  const incomingRequestId = req.headers.get("x-request-id")?.trim();
+  const requestId =
+    incomingRequestId && /^[A-Za-z0-9._-]{8,64}$/.test(incomingRequestId)
+      ? incomingRequestId
+      : crypto.randomUUID();
+
+  const requestHeaders = new Headers(req.headers);
+  requestHeaders.set("x-request-id", requestId);
+
+  const res = NextResponse.next({
+    request: { headers: requestHeaders },
+  });
+  res.headers.set("X-Request-Id", requestId);
   if (pathname.startsWith("/api/")) {
     res.headers.set("X-Content-Type-Options", "nosniff");
     const isPublicCatalogRead =
