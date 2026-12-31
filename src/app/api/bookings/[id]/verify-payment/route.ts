@@ -8,7 +8,7 @@ import { verifyRazorpayPaymentSignature } from "@/lib/razorpay";
 import { invalidateAvailability } from "@/lib/cache";
 import { writeAuditLog } from "@/lib/audit";
 import { getClientIp } from "@/lib/utils";
-import { AppError, assertSameOrigin, jsonError } from "@/lib/http";
+import { AppError, assertLegacyRoutesEnabled, assertSameOrigin, jsonError } from "@/lib/http";
 
 const verifySchema = z.object({
   razorpayOrderId: z.string().min(4),
@@ -21,6 +21,7 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    assertLegacyRoutesEnabled();
     assertSameOrigin(req);
     const user = await getCurrentUser();
     if (!user) throw new AppError("Please sign in.", 401, "UNAUTHORIZED");

@@ -48,7 +48,7 @@ export async function setUserSessionCookie(
   const store = await cookies();
   store.set(APP_CONFIG.userCookieName, token, {
     httpOnly: true,
-    secure: env.isProd && env.hasExternalPostgres,
+    secure: env.useSecureCookies,
     sameSite: "lax",
     path: "/",
     expires: expiresAt,
@@ -59,7 +59,7 @@ export async function clearUserSessionCookie(): Promise<void> {
   const store = await cookies();
   store.set(APP_CONFIG.userCookieName, "", {
     httpOnly: true,
-    secure: env.isProd && env.hasExternalPostgres,
+    secure: env.useSecureCookies,
     sameSite: "lax",
     path: "/",
     maxAge: 0,

@@ -380,7 +380,7 @@ describe("Bookyourplace (BYT) Phase 2 — Booking Request & Manual Approval Life
     );
     expect(done.booking.status).toBe("COMPLETED");
     expect(done.booking.collectionStatus).toBe("COLLECTED_VARIANCE");
-    expect(done.commissionPaise).toBe(1500); // 2% of ₹750 (NOT quoted ₹1,000!)
+    expect(done.commissionPaise).toBe(1900); // 2% of total collected ₹950 (₹200 advance + ₹750 venue, NOT quoted ₹1,000!)
     expect(done.receipt.reservationFeePaise).toBe(20000);
     expect(done.receipt.remainingDuePaise).toBe(80000);
     expect(done.receipt.actualCollectedPaise).toBe(75000);
@@ -397,7 +397,8 @@ describe("Bookyourplace (BYT) Phase 2 — Booking Request & Manual Approval Life
       .from(commissionLedger)
       .where(eq(commissionLedger.bookingId, req1.booking.id));
     expect(commRows).toHaveLength(1);
-    expect(commRows[0]!.amountPaise).toBe(1500);
+    expect(commRows[0]!.baseAmountPaise).toBe(95000);
+    expect(commRows[0]!.amountPaise).toBe(1900);
   });
 
   it("handles owner rejection and approval timeout with full allocation release & 100% refund", async () => {

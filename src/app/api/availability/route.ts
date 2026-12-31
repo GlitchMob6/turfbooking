@@ -6,10 +6,11 @@ import { getSystemSettings } from "@/lib/settings";
 import { businessDateSchema } from "@/lib/validation";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getClientIp } from "@/lib/utils";
-import { AppError, jsonError } from "@/lib/http";
+import { AppError, assertLegacyRoutesEnabled, jsonError } from "@/lib/http";
 
 export async function GET(req: Request) {
   try {
+    assertLegacyRoutesEnabled();
     const ip = getClientIp(req);
     const rl = await checkRateLimit(`avail:${ip}`, 180, 60);
     if (!rl.allowed) {

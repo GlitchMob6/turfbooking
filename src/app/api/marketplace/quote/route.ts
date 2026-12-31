@@ -4,6 +4,8 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { venueSchedules, venues } from "@/db/schema";
 import { AppError, jsonError } from "@/lib/http";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { getClientIp } from "@/lib/utils";
 import { expandPackageToResourceIds } from "@/lib/marketplace/allocation";
 import { computeMarketplaceQuote } from "@/lib/marketplace/pricing";
 import {
@@ -21,6 +23,16 @@ const quoteSchema = z.object({
 
 export async function POST(req: Request) {
   try {
+    const ip = getClientIp(req);
+    const rl = await checkRateLimit(`quote:${ip}`, 120, 60);
+    if (!rl.allowed) {
+      throw new AppError(
+        "Too many quote requests. Please wait a moment.",
+        429,
+        "RATE_LIMITED"
+      );
+    }
+
     const body = quoteSchema.parse(await req.json());
     const db = await getDb();
     const [venue] = await db

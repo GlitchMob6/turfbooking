@@ -5,10 +5,11 @@ import { pricingRules, turfs } from "@/db/schema";
 import { quoteRequestSchema } from "@/lib/validation";
 import { validateSlotBounds } from "@/lib/time";
 import { computeBookingQuote } from "@/lib/pricing";
-import { AppError, jsonError } from "@/lib/http";
+import { AppError, assertLegacyRoutesEnabled, jsonError } from "@/lib/http";
 
 export async function POST(req: Request) {
   try {
+    assertLegacyRoutesEnabled();
     const body = quoteRequestSchema.parse(await req.json());
     const db = await getDb();
 

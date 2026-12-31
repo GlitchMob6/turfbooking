@@ -186,12 +186,9 @@ export async function assertVenuePermission(
   }
 
   const perms = Array.isArray(assignment.permissions) ? assignment.permissions : [];
-  // Assigned STAFF with bookings.view can approve/decline requests for their assigned venue
-  const implicitlyGranted =
-    actor.role === "STAFF" &&
-    requiredPermission === "bookings.approve" &&
-    perms.includes("bookings.view");
-  if (!perms.includes(requiredPermission) && !implicitlyGranted) {
+  // Approved Decision #2: bookings.approve is strictly explicit opt-in granted by
+  // Super Admin (default OFF). Never implicitly derived from bookings.view.
+  if (!perms.includes(requiredPermission)) {
     throw new AppError(
       `Missing required permission: ${requiredPermission}.`,
       403,

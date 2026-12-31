@@ -11,11 +11,12 @@ import {
 import { createBookingSchema } from "@/lib/validation";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getClientIp } from "@/lib/utils";
-import { AppError, assertSameOrigin, jsonError } from "@/lib/http";
+import { AppError, assertLegacyRoutesEnabled, assertSameOrigin, jsonError } from "@/lib/http";
 import { env } from "@/lib/env";
 
 export async function GET() {
   try {
+    assertLegacyRoutesEnabled();
     const user = await getCurrentUser();
     if (!user) throw new AppError("Please sign in to view bookings.", 401, "UNAUTHORIZED");
 
@@ -70,6 +71,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    assertLegacyRoutesEnabled();
     assertSameOrigin(req);
     const user = await getCurrentUser();
     if (!user) throw new AppError("Please sign in with your mobile number first.", 401, "UNAUTHORIZED");

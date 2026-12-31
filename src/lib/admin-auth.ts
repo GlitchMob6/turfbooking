@@ -57,7 +57,7 @@ export async function setAdminSessionCookie(
   const store = await cookies();
   store.set(APP_CONFIG.adminCookieName, token, {
     httpOnly: true,
-    secure: env.isProd && env.hasExternalPostgres,
+    secure: env.useSecureCookies,
     sameSite: "strict",
     path: "/",
     expires: expiresAt,
@@ -68,7 +68,7 @@ export async function clearAdminSessionCookie(): Promise<void> {
   const store = await cookies();
   store.set(APP_CONFIG.adminCookieName, "", {
     httpOnly: true,
-    secure: env.isProd && env.hasExternalPostgres,
+    secure: env.useSecureCookies,
     sameSite: "strict",
     path: "/",
     maxAge: 0,

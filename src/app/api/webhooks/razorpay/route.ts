@@ -5,8 +5,15 @@ import { bookings, groundAllocations, payments } from "@/db/schema";
 import { verifyRazorpayWebhookSignature } from "@/lib/razorpay";
 import { invalidateAvailability } from "@/lib/cache";
 import { writeAuditLog } from "@/lib/audit";
+import { isLegacyRoutesEnabled } from "@/lib/env";
 
 export async function POST(req: Request) {
+  if (!isLegacyRoutesEnabled()) {
+    return NextResponse.json(
+      { error: "Legacy Razorpay webhook is disabled in production.", code: "LEGACY_ROUTE_DISABLED" },
+      { status: 410 }
+    );
+  }
   const rawBody = await req.text();
   const signature = req.headers.get("x-razorpay-signature");
 

@@ -8,6 +8,8 @@ import { verifyPassword } from "@/lib/crypto";
 import { AppError, jsonError } from "@/lib/http";
 import { issueMobileTokenPair } from "@/lib/marketplace/jwt";
 import { assertMobileRoleAllowed } from "@/lib/marketplace/permissions";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { getClientIp } from "@/lib/utils";
 
 const staffLoginSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
@@ -18,6 +20,20 @@ const staffLoginSchema = z.object({
 
 export async function POST(req: Request) {
   try {
+    const ip = getClientIp(req);
+    const rl = await checkRateLimit(`staff-login:${ip}`, 15, 900, {
+      failClosed: true,
+    });
+    if (!rl.allowed) {
+      throw new AppError(
+        rl.unavailable
+          ? "Security rate limiter unavailable. Please retry shortly."
+          : "Too many login attempts. Please wait and try again.",
+        rl.unavailable ? 503 : 429,
+        rl.unavailable ? "RATE_LIMIT_UNAVAILABLE" : "RATE_LIMITED"
+      );
+    }
+
     const body = staffLoginSchema.parse(await req.json());
     const db = await getDb();
     const now = new Date();

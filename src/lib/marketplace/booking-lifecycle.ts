@@ -1,6 +1,7 @@
-import { and, eq, isNull, lte, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, or } from "drizzle-orm";
 import type { AppDb } from "@/db";
 import {
+  auditLogs,
   commissionLedger,
   financialLedger,
   marketplaceBookings,
@@ -34,6 +35,7 @@ import {
   computeMarketplaceQuote,
   computeRefundAmountPaise,
 } from "./pricing";
+import { parseAndVerifyQrPayload } from "./qr";
 import {
   computeHoursUntilStart,
   getDayOfWeekForDate,
@@ -1204,22 +1206,64 @@ export async function processAttendanceRemindersAndAutoCancel(
   return { reminded30m, reminded10m, autoCancelled };
 }
 
+const EARLY_CHECK_IN_WINDOW_MINUTES = 30;
+
 /**
- * Staff/Manager/Owner checks customer in.
+ * Staff/Manager/Owner checks customer in (QR scan OR manual fallback).
+ * - Preserves BYT1:<bookingCode>:<sig12> protocol with constant-time HMAC check.
+ * - Compares canonical bookingCode (never DB ID).
+ * - Binds actor permission to booking.venueId.
+ * - Enforces check-in window: 30m before startAt through endAt + lateArrivalGraceMinutes.
+ * - Uses atomic conditional UPDATE ... RETURNING (no invalid UPDATE ... FOR UPDATE).
+ * - Audits CHECK_IN_QR vs CHECK_IN_MANUAL_FALLBACK without logging raw QR signatures.
  */
 export async function checkInBooking(
   db: AppDb,
   actor: AdminActor,
-  params: { bookingId: string; now?: Date }
+  params: {
+    bookingId: string;
+    qrPayload?: string;
+    manualOverride?: boolean;
+    bookingCode?: string;
+    reason?: string;
+    now?: Date;
+  }
 ) {
   const now = params.now ?? new Date();
   const [pre] = await db
-    .select({ venueId: marketplaceBookings.venueId })
+    .select({
+      venueId: marketplaceBookings.venueId,
+      bookingCode: marketplaceBookings.bookingCode,
+    })
     .from(marketplaceBookings)
     .where(eq(marketplaceBookings.id, params.bookingId));
   if (!pre) throw new AppError("Booking not found.", 404, "NOT_FOUND");
 
   await assertVenuePermission(db, actor, pre.venueId, "checkin.qr");
+
+  const isQrCheckIn = Boolean(params.qrPayload && params.qrPayload.trim().length > 0);
+  if (isQrCheckIn) {
+    const parsed = parseAndVerifyQrPayload(params.qrPayload!);
+    if (!parsed.valid) {
+      throw new AppError(parsed.reason, 400, "INVALID_QR");
+    }
+    if (parsed.bookingCode !== pre.bookingCode.trim().toUpperCase()) {
+      throw new AppError(
+        "QR code does not match this booking.",
+        409,
+        "QR_BOOKING_MISMATCH"
+      );
+    }
+  } else if (
+    params.bookingCode &&
+    params.bookingCode.trim().toUpperCase() !== pre.bookingCode.trim().toUpperCase()
+  ) {
+    throw new AppError(
+      "Entered booking code does not match this booking.",
+      409,
+      "BOOKING_CODE_MISMATCH"
+    );
+  }
 
   return db.transaction(async (tx) => {
     const [b] = await tx
@@ -1229,6 +1273,14 @@ export async function checkInBooking(
       .for("update");
     if (!b) throw new AppError("Booking not found.", 404, "NOT_FOUND");
 
+    if (b.status === "CHECKED_IN" || b.checkedInAt) {
+      throw new AppError(
+        "This booking has already been checked in.",
+        409,
+        "ALREADY_CHECKED_IN"
+      );
+    }
+
     if (!["APPROVED", "ATTENDANCE_CONFIRMED"].includes(b.status)) {
       throw new AppError(
         `Cannot check in booking in status ${b.status}.`,
@@ -1237,6 +1289,31 @@ export async function checkInBooking(
       );
     }
 
+    const [venue] = await tx
+      .select({ lateArrivalGraceMinutes: venues.lateArrivalGraceMinutes })
+      .from(venues)
+      .where(eq(venues.id, b.venueId));
+    const graceMinutes = Math.max(0, venue?.lateArrivalGraceMinutes ?? 15);
+    const earliestCheckInMs =
+      b.startAt.getTime() - EARLY_CHECK_IN_WINDOW_MINUTES * 60_000;
+    const latestCheckInMs = b.endAt.getTime() + graceMinutes * 60_000;
+
+    if (now.getTime() < earliestCheckInMs) {
+      throw new AppError(
+        `Check-in opens ${EARLY_CHECK_IN_WINDOW_MINUTES} minutes before booking start.`,
+        409,
+        "TOO_EARLY_TO_CHECK_IN"
+      );
+    }
+    if (now.getTime() > latestCheckInMs) {
+      throw new AppError(
+        "Check-in window has expired for this booking.",
+        409,
+        "QR_EXPIRED"
+      );
+    }
+
+    // Atomic one-time consumption scoped by booking id, venue id, canonical bookingCode & state
     const [updated] = await tx
       .update(marketplaceBookings)
       .set({
@@ -1245,9 +1322,42 @@ export async function checkInBooking(
         checkedInByAdminId: actor.id,
         updatedAt: now,
       })
-      .where(eq(marketplaceBookings.id, b.id))
+      .where(
+        and(
+          eq(marketplaceBookings.id, b.id),
+          eq(marketplaceBookings.venueId, b.venueId),
+          eq(marketplaceBookings.bookingCode, b.bookingCode),
+          inArray(marketplaceBookings.status, ["APPROVED", "ATTENDANCE_CONFIRMED"]),
+          isNull(marketplaceBookings.checkedInAt)
+        )
+      )
       .returning();
-    return updated!;
+
+    if (!updated) {
+      throw new AppError(
+        "This booking has already been checked in.",
+        409,
+        "ALREADY_CHECKED_IN"
+      );
+    }
+
+    await tx.insert(auditLogs).values({
+      actorType: "ADMIN",
+      actorId: actor.id,
+      actorLabel: actor.role,
+      action: isQrCheckIn ? "CHECK_IN_QR" : "CHECK_IN_MANUAL_FALLBACK",
+      entityType: "marketplace_booking",
+      entityId: b.id,
+      afterJson: {
+        bookingCode: b.bookingCode,
+        venueId: b.venueId,
+        method: isQrCheckIn ? "QR" : "MANUAL",
+        ...(params.reason?.trim() ? { reason: params.reason.trim().slice(0, 200) } : {}),
+      },
+      createdAt: now,
+    });
+
+    return updated;
   });
 }
 
@@ -1368,10 +1478,13 @@ export async function completeBookingAndRecordCollection(
       createdAt: now,
     });
 
-    // Commission is calculated strictly on ACTUAL amount collected (default 2% = 200 bps)
+    // Approved Decision #1 (BR-01): 2% platform commission on TOTAL successfully
+    // collected booking value (paid online reservation fee + venue collection),
+    // rounded with Math.round. Refunds & disputes adjust separately without double counting.
+    const totalCollectedPaise = feeDeducted + params.actualCollectedPaise;
     const rateBps = owner!.commissionRateBps ?? 200;
     const commissionPaise = computeCommissionPaise(
-      params.actualCollectedPaise,
+      totalCollectedPaise,
       rateBps
     );
     await tx.insert(commissionLedger).values({
@@ -1380,9 +1493,12 @@ export async function completeBookingAndRecordCollection(
       bookingId: b.id,
       entryType: "ACCRUAL",
       rateBps,
-      baseAmountPaise: params.actualCollectedPaise,
+      baseAmountPaise: totalCollectedPaise,
       amountPaise: commissionPaise,
-      reason: "Platform commission on actual collected amount",
+      reason:
+        feeDeducted > 0
+          ? `Platform commission on total collected booking value (advance ${feeDeducted} + venue ${params.actualCollectedPaise} paise)`
+          : "Platform commission on total collected booking value",
       actorType,
       actorId: actor.id,
       createdAt: now,

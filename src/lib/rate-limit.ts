@@ -4,6 +4,16 @@ export interface RateLimitResult {
   allowed: boolean;
   remaining: number;
   resetSeconds: number;
+  unavailable?: boolean;
+}
+
+export interface RateLimitOptions {
+  /**
+   * Approved Decision #7: Sensitive operations fail safely (closed) in strict
+   * production when Upstash Redis is unconfigured or unreachable.
+   * No Postgres fallback is used.
+   */
+  failClosed?: boolean;
 }
 
 const memoryBuckets = new Map<string, { count: number; resetAtMs: number }>();
@@ -30,14 +40,27 @@ function checkMemoryLimit(
 
 /**
  * Distributed fixed-window limiter using Upstash Redis REST pipeline.
- * Automatically falls back to in-memory map when Redis is unconfigured (local dev).
+ * - In strict production, sensitive operations with failClosed=true return
+ *   allowed=false, unavailable=true instead of degrading silently to memory.
+ * - In local dev/staging without Redis, uses in-memory buckets.
  */
 export async function checkRateLimit(
   key: string,
   limit: number,
-  windowSeconds: number
+  windowSeconds: number,
+  options?: RateLimitOptions
 ): Promise<RateLimitResult> {
+  const mustFailClosed = Boolean(options?.failClosed && env.isStrictProduction);
+
   if (!env.hasRedis) {
+    if (mustFailClosed) {
+      return {
+        allowed: false,
+        remaining: 0,
+        resetSeconds: windowSeconds,
+        unavailable: true,
+      };
+    }
     return checkMemoryLimit(key, limit, windowSeconds);
   }
 
@@ -57,6 +80,14 @@ export async function checkRateLimit(
       cache: "no-store",
     });
     if (!res.ok) {
+      if (mustFailClosed) {
+        return {
+          allowed: false,
+          remaining: 0,
+          resetSeconds: windowSeconds,
+          unavailable: true,
+        };
+      }
       return checkMemoryLimit(key, limit, windowSeconds);
     }
     const data = (await res.json()) as Array<{ result?: number }>;
@@ -67,6 +98,14 @@ export async function checkRateLimit(
       resetSeconds: windowSeconds,
     };
   } catch {
+    if (mustFailClosed) {
+      return {
+        allowed: false,
+        remaining: 0,
+        resetSeconds: windowSeconds,
+        unavailable: true,
+      };
+    }
     return checkMemoryLimit(key, limit, windowSeconds);
   }
 }

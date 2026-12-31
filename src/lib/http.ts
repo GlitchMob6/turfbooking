@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
+import { isLegacyRoutesEnabled } from "./env";
 
 export class AppError extends Error {
   public readonly status: number;
@@ -9,6 +10,16 @@ export class AppError extends Error {
     super(message);
     this.status = status;
     this.code = code;
+  }
+}
+
+export function assertLegacyRoutesEnabled(): void {
+  if (!isLegacyRoutesEnabled()) {
+    throw new AppError(
+      "This legacy endpoint is disabled in production.",
+      410,
+      "LEGACY_ROUTE_DISABLED"
+    );
   }
 }
 

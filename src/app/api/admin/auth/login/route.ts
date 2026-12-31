@@ -18,9 +18,17 @@ export async function POST(req: Request) {
   try {
     assertSameOrigin(req);
     const ip = getClientIp(req);
-    const rl = await checkRateLimit(`admin-login:${ip}`, 15, 900);
+    const rl = await checkRateLimit(`admin-login:${ip}`, 15, 900, {
+      failClosed: true,
+    });
     if (!rl.allowed) {
-      throw new AppError("Too many login attempts. Try again later.", 429, "RATE_LIMITED");
+      throw new AppError(
+        rl.unavailable
+          ? "Security rate limiter unavailable. Please retry shortly."
+          : "Too many login attempts. Try again later.",
+        rl.unavailable ? 503 : 429,
+        rl.unavailable ? "RATE_LIMIT_UNAVAILABLE" : "RATE_LIMITED"
+      );
     }
 
     const body = adminLoginSchema.parse(await req.json());
@@ -67,7 +75,12 @@ export async function POST(req: Request) {
 
     await db
       .update(adminUsers)
-      .set({ failedLoginAttempts: 0, lockedUntil: null, updatedAt: new Date() })
+      .set({
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+        lastLoginAt: new Date(),
+        updatedAt: new Date(),
+      })
       .where(eq(adminUsers.id, admin.id));
 
     const session = await createAdminSession(admin.id, {
@@ -92,6 +105,7 @@ export async function POST(req: Request) {
         email: admin.email,
         name: admin.name,
         role: admin.role,
+        mustChangePassword: admin.mustChangePassword,
       },
     });
   } catch (err) {

@@ -20,6 +20,8 @@
 		]
 	},
 	"vars": {
+		"APP_ENV": "staging",
+		"LEGACY_ROUTES_ENABLED": "false",
 		"NEXT_PUBLIC_BRAND_NAME": "BookYourPlay",
 		"NEXT_PUBLIC_SUPPORT_PHONE": "",
 		"SMS_PROVIDER": "mock",
@@ -34,7 +36,28 @@
 			"binding": "HYPERDRIVE",
 			"id": "15c1468b986845aa840506a3b1a5f4e6"
 		}
-	]
+	],
+	"env": {
+		"staging": {
+			"name": "turfbooking-staging",
+			"vars": {
+				"APP_ENV": "staging",
+				"LEGACY_ROUTES_ENABLED": "false",
+				"NEXT_PUBLIC_BRAND_NAME": "BookYourPlay",
+				"CASHFREE_ENV": "SANDBOX",
+				"SMS_PROVIDER": "mock"
+			}
+		},
+		"production": {
+			"name": "turfbooking-production",
+			"vars": {
+				"APP_ENV": "production",
+				"LEGACY_ROUTES_ENABLED": "false",
+				"NEXT_PUBLIC_BRAND_NAME": "BookYourPlay",
+				"CASHFREE_ENV": "PRODUCTION"
+			}
+		}
+	}
 	// Optional production PostgreSQL pooling on Cloudflare Workers via Hyperdrive:
 	// 1. Run: npx.cmd wrangler hyperdrive create byt-pg --connection-string="postgresql://..."
 	// 2. Uncomment below and paste the returned id:

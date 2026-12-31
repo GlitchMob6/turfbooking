@@ -35,10 +35,35 @@ const DEV_CRON_SECRET = "dev-only-greenpitch-cron-secret-do-not-use-in-prod-2026
 const DEV_JWT_SECRET = "dev-only-byt-jwt-secret-change-in-production-2026-xyz";
 const DEV_QR_SECRET = "dev-only-byt-qr-signing-secret-change-in-prod-2026-xyz";
 
+export type AppEnvironment = "development" | "staging" | "production";
+
+export function getAppEnv(): AppEnvironment {
+  const raw = (process.env.APP_ENV ?? "").trim().toLowerCase();
+  if (raw === "production" || raw === "prod") return "production";
+  if (raw === "staging" || raw === "stage") return "staging";
+  return "development";
+}
+
+function mustFailClosedForSecrets(): boolean {
+  return (
+    getAppEnv() === "production" ||
+    process.env.CASHFREE_ENV === "PRODUCTION" ||
+    (isProd && Boolean(process.env.DATABASE_URL || process.env.CLOUDFLARE_BUILD === "1"))
+  );
+}
+
+export function isLegacyRoutesEnabled(): boolean {
+  const raw = (process.env.LEGACY_ROUTES_ENABLED ?? "").trim().toLowerCase();
+  if (raw === "true" || raw === "1") return true;
+  if (raw === "false" || raw === "0") return false;
+  // Approved Decision #5: disabled by default in production.
+  return getAppEnv() !== "production";
+}
+
 export function getJwtSecret(): string {
   const s = process.env.JWT_SECRET;
   if (s && s.length >= 32) return s;
-  if (isProd && (process.env.DATABASE_URL || process.env.CLOUDFLARE_BUILD === "1")) {
+  if (mustFailClosedForSecrets()) {
     throw new Error("JWT_SECRET must be set (>= 32 chars) in production.");
   }
   return DEV_JWT_SECRET;
@@ -47,7 +72,7 @@ export function getJwtSecret(): string {
 export function getQrSigningSecret(): string {
   const s = process.env.QR_SIGNING_SECRET;
   if (s && s.length >= 24) return s;
-  if (isProd && (process.env.DATABASE_URL || process.env.CLOUDFLARE_BUILD === "1")) {
+  if (mustFailClosedForSecrets()) {
     throw new Error("QR_SIGNING_SECRET must be set (>= 24 chars) in production.");
   }
   return DEV_QR_SECRET;
@@ -56,7 +81,7 @@ export function getQrSigningSecret(): string {
 export function getAuthSecret(): string {
   const s = process.env.AUTH_SECRET;
   if (s && s.length >= 24) return s;
-  if (isProd && (process.env.DATABASE_URL || process.env.CLOUDFLARE_BUILD === "1")) {
+  if (mustFailClosedForSecrets()) {
     throw new Error("AUTH_SECRET must be set (>= 24 chars) in production.");
   }
   return DEV_AUTH_SECRET;
@@ -65,7 +90,7 @@ export function getAuthSecret(): string {
 export function getOtpPepper(): string {
   const s = process.env.OTP_PEPPER;
   if (s && s.length >= 24) return s;
-  if (isProd && (process.env.DATABASE_URL || process.env.CLOUDFLARE_BUILD === "1")) {
+  if (mustFailClosedForSecrets()) {
     throw new Error("OTP_PEPPER must be set (>= 24 chars) in production.");
   }
   return DEV_OTP_PEPPER;
@@ -74,19 +99,68 @@ export function getOtpPepper(): string {
 export function getCronSecret(): string {
   const s = process.env.CRON_SECRET;
   if (s && s.length >= 16) return s;
-  if (isProd && (process.env.DATABASE_URL || process.env.CLOUDFLARE_BUILD === "1")) {
+  if (mustFailClosedForSecrets()) {
     throw new Error("CRON_SECRET must be set (>= 16 chars) in production.");
   }
   return DEV_CRON_SECRET;
 }
 
 /**
+ * Validates that a strict production runtime has zero mock/demo flags and all
+ * required secrets/services configured. Never returns secret values.
+ */
+export function assertProductionConfig(): void {
+  if (getAppEnv() !== "production") return;
+  const problems: string[] = [];
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+    problems.push("JWT_SECRET (>=32 chars)");
+  }
+  if (!process.env.QR_SIGNING_SECRET || process.env.QR_SIGNING_SECRET.length < 24) {
+    problems.push("QR_SIGNING_SECRET (>=24 chars)");
+  }
+  if (!process.env.AUTH_SECRET || process.env.AUTH_SECRET.length < 24) {
+    problems.push("AUTH_SECRET (>=24 chars)");
+  }
+  if (!process.env.OTP_PEPPER || process.env.OTP_PEPPER.length < 24) {
+    problems.push("OTP_PEPPER (>=24 chars)");
+  }
+  if (!process.env.CRON_SECRET || process.env.CRON_SECRET.length < 16) {
+    problems.push("CRON_SECRET (>=16 chars)");
+  }
+  if ((process.env.SMS_PROVIDER ?? "mock") === "mock") {
+    problems.push("SMS_PROVIDER (must not be 'mock')");
+  }
+  if (process.env.DEMO_OTP_PHONE || process.env.DEMO_OTP_CODE) {
+    problems.push("DEMO_OTP_* (must be unset in production)");
+  }
+  if (process.env.CASHFREE_ENV !== "PRODUCTION") {
+    problems.push("CASHFREE_ENV=PRODUCTION");
+  }
+  if (process.env.CASHFREE_MOCK_MODE === "true") {
+    problems.push("CASHFREE_MOCK_MODE (must not be 'true')");
+  }
+  if (
+    !process.env.UPSTASH_REDIS_REST_URL?.trim() ||
+    !process.env.UPSTASH_REDIS_REST_TOKEN?.trim()
+  ) {
+    problems.push("UPSTASH_REDIS_REST_URL & UPSTASH_REDIS_REST_TOKEN");
+  }
+  if (problems.length > 0) {
+    throw new Error(
+      `Production config invalid. Missing/disallowed: ${problems.join(", ")}`
+    );
+  }
+}
+
+/**
  * Optional env-gated demo/reviewer OTP for sandbox/testing environments only.
- * Hard-disabled whenever CASHFREE_ENV === "PRODUCTION" so real-money production
- * can never expose a fixed login code.
+ * Hard-disabled whenever APP_ENV=production or CASHFREE_ENV=PRODUCTION so
+ * real-money production can never expose a fixed login code.
  */
 export function getDemoOtpForPhone(phoneE164: string): string | null {
-  if (process.env.CASHFREE_ENV === "PRODUCTION") return null;
+  if (getAppEnv() === "production" || process.env.CASHFREE_ENV === "PRODUCTION") {
+    return null;
+  }
   const demoPhone = (process.env.DEMO_OTP_PHONE ?? "").trim();
   const demoCode = (process.env.DEMO_OTP_CODE ?? "").trim();
   if (!demoPhone || !/^\d{6}$/.test(demoCode)) return null;
@@ -196,6 +270,20 @@ export const env = {
     return this.GOOGLE_ALLOWED_CLIENT_IDS.length > 0;
   },
   isProd,
+  get APP_ENV(): AppEnvironment {
+    return getAppEnv();
+  },
+  get isStrictProduction(): boolean {
+    return getAppEnv() === "production" || process.env.CASHFREE_ENV === "PRODUCTION";
+  },
+  get useSecureCookies(): boolean {
+    if (!isProd) return false;
+    const appEnv = getAppEnv();
+    if (appEnv === "production" || appEnv === "staging") return true;
+    if (Boolean(process.env.DATABASE_URL?.trim())) return true;
+    const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "").trim().toLowerCase();
+    return appUrl.startsWith("https://");
+  },
   get hasExternalPostgres() {
     return Boolean(process.env.DATABASE_URL?.trim());
   },
