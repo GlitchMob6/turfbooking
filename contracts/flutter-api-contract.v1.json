@@ -1,0 +1,159 @@
+{
+  "contractVersion": "1.0.0",
+  "generatedFrom": {
+    "backendRepo": "GlitchMob6/turfbooking",
+    "flutterRepo": "GlitchMob6/turfbookingapp",
+    "flutterBaselineCommit": "ac88b77"
+  },
+  "updateProcedure": "Whenever modifying any mobile-consumed API DTO, error code, status enum, or QR format in d:\\turfbooking, update this snapshot in the same PR and verify tests/flutter-api-contract.test.ts passes. Breaking changes require a versioned endpoint or backward-compatible field window.",
+  "qrProtocol": {
+    "prefix": "BYT1",
+    "format": "BYT1:<bookingCode>:<sig12>",
+    "regex": "^BYT1:[A-Z0-9-]{4,32}:[A-Za-z0-9_-]{12}$"
+  },
+  "enums": {
+    "roles": ["CUSTOMER", "OWNER", "MANAGER", "STAFF", "SUPER_ADMIN"],
+    "mobileAllowedRoles": ["CUSTOMER", "STAFF"],
+    "bookingStatuses": [
+      "PENDING_PAYMENT",
+      "PENDING_APPROVAL",
+      "APPROVED",
+      "ATTENDANCE_CONFIRMED",
+      "CHECKED_IN",
+      "COMPLETED",
+      "REJECTED",
+      "APPROVAL_EXPIRED",
+      "CANCELLED_BY_CUSTOMER",
+      "AUTO_CANCELLED_NO_CONFIRM",
+      "CANCELLED_BY_VENUE",
+      "NO_SHOW",
+      "PAYMENT_FAILED"
+    ],
+    "reservationFeeModes": ["MANDATORY", "OPTIONAL", "NONE"],
+    "reservationFeeStatuses": [
+      "NOT_REQUIRED",
+      "OPTIONAL_UNPAID",
+      "PENDING",
+      "PAID",
+      "FORFEITED",
+      "REFUND_PENDING",
+      "PARTIAL_REFUND",
+      "REFUNDED",
+      "FAILED"
+    ],
+    "collectionStatuses": [
+      "NOT_DUE",
+      "DUE",
+      "COLLECTED",
+      "COLLECTED_VARIANCE",
+      "DISPUTED",
+      "RESOLVED"
+    ],
+    "collectionMethods": ["CASH", "UPI", "CARD", "OTHER"],
+    "disputeStatuses": [
+      "NONE",
+      "OPEN",
+      "UNDER_REVIEW",
+      "RESOLVED_NO_ADJUSTMENT",
+      "RESOLVED_ADJUSTED"
+    ]
+  },
+  "errorCodes": [
+    "BAD_REQUEST",
+    "VALIDATION_ERROR",
+    "PHONE_REQUIRED",
+    "UNAUTHORIZED",
+    "TOKEN_EXPIRED",
+    "REFRESH_INVALID",
+    "REFRESH_REUSED",
+    "SESSION_REVOKED",
+    "GOOGLE_TOKEN_INVALID",
+    "GOOGLE_EMAIL_UNVERIFIED",
+    "MOBILE_ROLE_NOT_ALLOWED",
+    "PERMISSION_DENIED",
+    "TENANT_ACCESS_DENIED",
+    "FREE_BOOKING_RESTRICTED",
+    "USER_BLOCKED",
+    "NOT_FOUND",
+    "RESOURCE_CONFLICT",
+    "PHONE_ALREADY_IN_USE",
+    "INVALID_STATE_TRANSITION",
+    "ACTIVE_BOOKINGS_EXIST",
+    "REVIEW_NOT_ELIGIBLE",
+    "VARIANCE_REASON_REQUIRED",
+    "CANCEL_CUTOFF_PASSED",
+    "ACCOUNT_LOCKED",
+    "RATE_LIMITED",
+    "INTERNAL_ERROR",
+    "GOOGLE_AUTH_DISABLED",
+    "OTP_LOGIN_DISABLED",
+    "INVALID_QR",
+    "QR_BOOKING_MISMATCH",
+    "TOO_EARLY_TO_CHECK_IN",
+    "QR_EXPIRED",
+    "ALREADY_CHECKED_IN"
+  ],
+  "endpoints": {
+    "GET /api/config": {
+      "requiredKeys": [
+        "brandName",
+        "shortName",
+        "supportPhone",
+        "defaultTimezone",
+        "mvpSport",
+        "legal",
+        "discovery",
+        "policies",
+        "payments",
+        "auth"
+      ],
+      "nestedRequiredKeys": {
+        "legal": ["privacyPolicyUrl", "termsUrl", "accountDeletionUrl"],
+        "discovery": ["enabledFilters", "defaultSort"],
+        "policies": [
+          "defaultApprovalDeadlineMinutes",
+          "attendanceReminderMinutes",
+          "attendanceAutoCancelMinutes",
+          "attendanceSkipLeadMinutes",
+          "defaultCancelRefundSchedule",
+          "platformCommissionPercent"
+        ],
+        "payments": ["provider", "cashfreeMockMode"],
+        "auth": ["googleEnabled", "googleWebClientId"]
+      }
+    },
+    "GET /api/venues": {
+      "requiredKeys": ["items", "page", "limit", "total"],
+      "itemRequiredKeys": ["id", "slug", "name", "city", "timezone", "ratingAvg", "ratingCount"]
+    },
+    "GET /api/venues/:idOrSlug": {
+      "requiredKeys": ["id", "slug", "name", "timezone", "packages", "resources"]
+    },
+    "GET /api/venues/:idOrSlug/availability": {
+      "requiredKeys": ["venueId", "venueTimezone", "businessDate", "packages", "resources"]
+    },
+    "POST /api/marketplace/quote": {
+      "requiredKeys": [
+        "durationMinutes",
+        "subtotalPaise",
+        "discountPaise",
+        "totalPaise",
+        "reservationFeeMode",
+        "reservationFeePaise",
+        "breakdown"
+      ]
+    },
+    "POST /api/auth/otp/verify": {
+      "expectedStatus": 410,
+      "expectedCode": "OTP_LOGIN_DISABLED"
+    },
+    "POST /api/auth/staff/login": {
+      "mobileAllowedRoles": ["STAFF"],
+      "webOnlyRoleErrorCode": "MOBILE_ROLE_NOT_ALLOWED"
+    },
+    "POST /api/staff/bookings/:id/check-in": {
+      "acceptsFields": ["qrPayload", "manualOverride", "bookingCode", "reason"],
+      "returnsKeys": ["booking"]
+    }
+  }
+}

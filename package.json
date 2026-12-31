@@ -39,6 +39,7 @@
   },
   "devDependencies": {
     "@opennextjs/cloudflare": "^1.21.2",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4.1.8",
     "@types/node": "^22.15.0",
     "@types/qrcode": "^1.5.5",
