@@ -17,10 +17,10 @@
 | `BLK-03` | Phase 0.5 regression test suite | `tests/security-phase05.test.ts` | **IMPLEMENTED & TESTED** — 7 test suites passing covering owner/manager/staff `POST` blocks, cross-owner/`SUPER_ADMIN`/`OWNER`/unprovisioned/role-mismatch binds, valid multi-venue bind, cookie-only same/cross/missing/null/bad-protocol origins, valid Bearer no-origin, invalid/malformed Bearer + valid cookie -> `401`, mixed valid Bearer + cookie strict principal | `REQUIRED` |
 
 ### Phase 1 — Database Hardening & Real PostgreSQL Verification
-| ID | Task | Target Files | Acceptance Criteria | Class |
+| ID | Task | Target Files | Status & Acceptance Criteria | Class |
 |---|---|---|---|---|
-| `BLK-04` | Additive Drizzle migrations: `admin_users.{must_change_password,last_login_at,password_changed_at}`, `password_reset_tokens`, `webhook_events`, `refund_attempts`, `notification_logs`, composite indexes | `src/db/schema.ts`, `drizzle/0005_*.sql` | Forward + compensating rollback SQL verified on real `postgres:16`; zero destructive resets | `REQUIRED` |
-| `BLK-05` | Real PostgreSQL `btree_gist` migration & 8-case concurrency test suite | `tests/concurrency-pg.test.ts` | All 8 races (`A vs A`, `A vs Whole`, multi-ground vs single, simultaneous checkout, approve/pay race, expired hold vs new request, cross-customer race, QR double-scan) pass against real `postgres:16` | `REQUIRED` |
+| `BLK-04` | Additive Drizzle migrations: `admin_users.{must_change_password,last_login_at,password_changed_at}`, `password_reset_tokens`, `webhook_events`, `refund_attempts`, `notification_logs`, composite indexes | `src/db/schema.ts`, `src/db/bootstrap.ts`, `drizzle/0005_production_readiness.sql`, `drizzle/rollback/0005_production_readiness_down.sql` | **IMPLEMENTED & PGLITE-TESTED** — additive forward + compensating rollback SQL created; real `postgres:16` execution pending CI runner (`psql`/`docker` unavailable locally) | `REQUIRED` |
+| `BLK-05` | Real PostgreSQL `btree_gist` migration & 8-case concurrency test suite | `tests/concurrency-pg.test.ts` | **IMPLEMENTED — REAL PG EXECUTION PENDING CI** — runs when `TEST_REAL_POSTGRES_URL` points to `postgres:16` (skips cleanly locally) | `REQUIRED` |
 
 ### Phase 2 — Auth, QR Hardening & Fail-Closed Production Config
 | ID | Task | Target Files | Acceptance Criteria | Class |

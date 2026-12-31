@@ -80,11 +80,120 @@ export const adminUsers = pgTable(
     totpSecret: text("totp_secret"),
     failedLoginAttempts: integer("failed_login_attempts").notNull().default(0),
     lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    mustChangePassword: boolean("must_change_password").notNull().default(false),
+    lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+    passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [uniqueIndex("admin_users_email_uidx").on(table.email)]
+);
+
+export const passwordResetTokens = pgTable(
+  "password_reset_tokens",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    adminUserId: uuid("admin_user_id")
+      .notNull()
+      .references(() => adminUsers.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    purpose: text("purpose").$type<"INVITE" | "RESET">().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    createdByAdminId: uuid("created_by_admin_id").references(() => adminUsers.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("password_reset_tokens_hash_uidx").on(table.tokenHash),
+    index("password_reset_tokens_admin_idx").on(table.adminUserId, table.expiresAt),
+  ]
+);
+
+export const webhookEvents = pgTable(
+  "webhook_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    dedupeKey: text("dedupe_key").notNull(),
+    provider: text("provider").notNull(), // CASHFREE | RAZORPAY
+    eventType: text("event_type").notNull(),
+    orderId: text("order_id"),
+    cfPaymentId: text("cf_payment_id"),
+    paymentStatus: text("payment_status"),
+    eventTime: timestamp("event_time", { withTimezone: true }),
+    payloadHash: text("payload_hash").notNull(),
+    attemptCount: integer("attempt_count").notNull().default(1),
+    status: text("status")
+      .$type<"RECEIVED" | "PROCESSED" | "IGNORED" | "MISMATCH" | "FAILED">()
+      .notNull()
+      .default("RECEIVED"),
+    errorCode: text("error_code"),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("webhook_events_dedupe_uidx").on(table.dedupeKey),
+    index("webhook_events_order_idx").on(table.provider, table.orderId, table.receivedAt),
+    index("webhook_events_status_idx").on(table.status, table.receivedAt),
+  ]
+);
+
+export const refundAttempts = pgTable(
+  "refund_attempts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    refundId: text("refund_id").notNull(),
+    bookingId: uuid("booking_id").notNull(),
+    ledgerEntryId: uuid("ledger_entry_id"),
+    orderId: text("order_id"),
+    cfRefundId: text("cf_refund_id"),
+    amountPaise: integer("amount_paise").notNull(),
+    currency: text("currency").notNull().default("INR"),
+    reason: text("reason").notNull().default(""),
+    status: text("status")
+      .$type<"PENDING" | "PROCESSING" | "SUCCEEDED" | "FAILED">()
+      .notNull()
+      .default("PENDING"),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    nextRetryAt: timestamp("next_retry_at", { withTimezone: true }),
+    lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("refund_attempts_refund_id_uidx").on(table.refundId),
+    index("refund_attempts_booking_idx").on(table.bookingId, table.createdAt),
+    index("refund_attempts_status_idx").on(table.status, table.nextRetryAt),
+  ]
+);
+
+export const notificationLogs = pgTable(
+  "notification_logs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    dedupeKey: text("dedupe_key").notNull(),
+    type: text("type").notNull(),
+    subjectType: text("subject_type").$type<"USER" | "ADMIN">().notNull(),
+    subjectId: uuid("subject_id").notNull(),
+    bookingId: uuid("booking_id"),
+    status: text("status")
+      .$type<"PENDING" | "SENT" | "SKIPPED" | "FAILED">()
+      .notNull()
+      .default("PENDING"),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("notification_logs_dedupe_uidx").on(table.dedupeKey),
+    index("notification_logs_booking_idx").on(table.bookingId, table.type),
+    index("notification_logs_status_idx").on(table.status, table.createdAt),
+  ]
 );
 
 export const sessions = pgTable(
