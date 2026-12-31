@@ -43,18 +43,41 @@ export function jsonError(err: unknown): NextResponse {
 }
 
 /**
- * Lightweight CSRF Origin guard for state-mutating cookie-authenticated requests.
- * Exempts webhook endpoints and non-browser API clients without an Origin header
- * when explicitly authorized via secret/token.
+ * Strict CSRF Origin guard for state-mutating cookie-authenticated requests.
+ * Rejects missing Origin (unless Sec-Fetch-Site: same-origin) and mismatched hosts.
+ * Callers must only skip this check for non-cookie auth after verifying the
+ * credential (e.g., Bearer JWT verified as authMode === "BEARER" or verified webhook HMAC).
  */
 export function assertSameOrigin(req: Request): void {
   const origin = req.headers.get("origin");
-  if (!origin) return;
-  const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
-  if (!host) return;
+  if (!origin) {
+    const fetchSite = req.headers.get("sec-fetch-site")?.toLowerCase();
+    if (fetchSite === "same-origin") return;
+    throw new AppError("Missing request origin.", 403, "CSRF_BLOCKED");
+  }
+
+  const forwardedHost = req.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    ?.trim();
+  let expectedHost = forwardedHost || req.headers.get("host")?.trim() || "";
+  if (!expectedHost) {
+    try {
+      expectedHost = new URL(req.url).host;
+    } catch {
+      expectedHost = "";
+    }
+  }
+  if (!expectedHost) {
+    throw new AppError("Unable to verify request host.", 403, "CSRF_BLOCKED");
+  }
+
   try {
-    const originHost = new URL(origin).host;
-    if (originHost !== host) {
+    const parsedOrigin = new URL(origin);
+    if (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") {
+      throw new AppError("Invalid request origin protocol.", 403, "CSRF_BLOCKED");
+    }
+    if (parsedOrigin.host.toLowerCase() !== expectedHost.toLowerCase()) {
       throw new AppError("Cross-origin request blocked.", 403, "CSRF_BLOCKED");
     }
   } catch (e) {

@@ -4,12 +4,12 @@ import { getDb } from "@/db";
 import { users } from "@/db/schema";
 import { requireCustomerAuth } from "@/lib/marketplace/auth-guard";
 import { profileUpdateSchema } from "@/lib/validation";
-import { assertSameOrigin, jsonError } from "@/lib/http";
+import { jsonError } from "@/lib/http";
 
 export async function PATCH(req: Request) {
   try {
-    assertSameOrigin(req);
     const db = await getDb();
+    // Auth layer enforces Same-Origin CSRF strictly for cookie-authenticated mutations.
     const user = await requireCustomerAuth(req, db);
     const body = profileUpdateSchema.parse(await req.json());
 

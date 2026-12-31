@@ -4,7 +4,7 @@ import { getDb } from "@/db";
 import { otpChallenges, users } from "@/db/schema";
 import { APP_CONFIG } from "@/lib/config";
 import { hashOtpCode, safeEqualHex } from "@/lib/crypto";
-import { AppError, assertSameOrigin, jsonError } from "@/lib/http";
+import { AppError, jsonError } from "@/lib/http";
 import { requireCustomerAuth } from "@/lib/marketplace/auth-guard";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getClientIp } from "@/lib/utils";
@@ -16,8 +16,8 @@ import { otpVerifySchema } from "@/lib/validation";
  */
 export async function POST(req: Request) {
   try {
-    assertSameOrigin(req);
     const db = await getDb();
+    // Auth layer enforces Same-Origin CSRF strictly for cookie-authenticated mutations.
     const auth = await requireCustomerAuth(req, db);
     const body = otpVerifySchema.parse(await req.json());
     const ip = getClientIp(req);

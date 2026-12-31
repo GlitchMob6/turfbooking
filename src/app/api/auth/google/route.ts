@@ -25,7 +25,12 @@ const googleAuthSchema = z.object({
  */
 export async function POST(req: Request) {
   try {
-    assertSameOrigin(req);
+    const requestedAuthMode = req.headers.get("x-auth-mode")?.toLowerCase();
+    // Cookie login always requires strict Same-Origin CSRF verification.
+    // Non-cookie mobile bearer login only skips missing-Origin (still blocks mismatched Origin).
+    if (requestedAuthMode !== "bearer" || req.headers.get("origin")) {
+      assertSameOrigin(req);
+    }
     const ip = getClientIp(req);
 
     const rl = await checkRateLimit(`google-auth:${ip}`, 30, 900);

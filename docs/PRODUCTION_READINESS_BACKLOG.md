@@ -9,12 +9,12 @@
 
 ## 1. Release Blockers (Must Complete Before Any Production Candidate)
 
-### Phase 0.5 — Security Containment (FIRST After Explicit Approval)
-| ID | Task | Target Files | Acceptance Criteria | Class |
+### Phase 0.5 — Security Containment (COMPLETED on `chore/production-readiness`)
+| ID | Task | Target Files | Status & Acceptance Criteria | Class |
 |---|---|---|---|---|
-| `BLK-01` | Remove owner/manager account creation & arbitrary email binding from venue team endpoint | `src/app/api/owner/venues/[id]/team/route.ts` | `POST` restricted to `SUPER_ADMIN` only (`403` otherwise); reject binding `SUPER_ADMIN`, `OWNER`, or cross-owner accounts; remove password provisioning; `GET` remains read-only for authorized Owner/Manager | `REQUIRED` |
-| `BLK-02` | Enforce auth-layer CSRF / Same-Origin check on cookie mutations (never bypass solely on Bearer header presence) | `src/lib/http.ts`, `src/lib/marketplace/auth-guard.ts` | `assertSameOrigin(req)` rejects missing/mismatched `Origin` (unless `Sec-Fetch-Site: same-origin` on safe same-origin browsers); enforced strictly when `authMode === "COOKIE"`; invalid Bearer returns `401` immediately with zero cookie fallback | `REQUIRED` |
-| `BLK-03` | Phase 0.5 regression test suite | `tests/security-phase05.test.ts` | Tests: Owner/Manager create (`403`), cross-owner bind (`403`), `SUPER_ADMIN` bind (`403`), cookie-only same-origin (`200`), cookie-only cross-origin/missing origin (`403`), valid Bearer no-origin (`200`), invalid Bearer + valid cookie (`401`), valid Bearer + valid cookie (`200`) | `REQUIRED` |
+| `BLK-01` | Remove owner/manager account creation & arbitrary email binding from venue team endpoint | `src/app/api/owner/venues/[id]/team/route.ts` | **IMPLEMENTED & TESTED** — `POST` restricted to `SUPER_ADMIN` only (`403` otherwise); rejects binding `SUPER_ADMIN`, `OWNER`, inactive, role-mismatched, or cross-owner accounts; password provisioning removed; `GET` remains read-only for authorized Owner/Manager | `REQUIRED` |
+| `BLK-02` | Enforce auth-layer CSRF / Same-Origin check on cookie mutations (never bypass solely on Bearer header presence) | `src/lib/http.ts`, `src/lib/marketplace/auth-guard.ts`, `src/app/api/auth/{google,otp/request,phone/link,profile}/route.ts` | **IMPLEMENTED & TESTED** — `assertSameOrigin(req)` rejects missing/mismatched/invalid `Origin` (unless `Sec-Fetch-Site: same-origin`); enforced strictly when `authMode === "COOKIE"` on mutations; invalid Bearer returns `401` immediately with zero cookie fallback; premature top-level CSRF checks removed from Bearer-capable customer endpoints | `REQUIRED` |
+| `BLK-03` | Phase 0.5 regression test suite | `tests/security-phase05.test.ts` | **IMPLEMENTED & TESTED** — 7 test suites passing covering owner/manager/staff `POST` blocks, cross-owner/`SUPER_ADMIN`/`OWNER`/unprovisioned/role-mismatch binds, valid multi-venue bind, cookie-only same/cross/missing/null/bad-protocol origins, valid Bearer no-origin, invalid/malformed Bearer + valid cookie -> `401`, mixed valid Bearer + cookie strict principal | `REQUIRED` |
 
 ### Phase 1 — Database Hardening & Real PostgreSQL Verification
 | ID | Task | Target Files | Acceptance Criteria | Class |

@@ -9,14 +9,14 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { getClientIp } from "@/lib/utils";
 import { APP_CONFIG } from "@/lib/config";
 import { getDemoOtpForPhone } from "@/lib/env";
-import { AppError, assertSameOrigin, jsonError } from "@/lib/http";
+import { AppError, jsonError } from "@/lib/http";
 import { requireCustomerAuth } from "@/lib/marketplace/auth-guard";
 
 export async function POST(req: Request) {
   try {
-    assertSameOrigin(req);
     const db = await getDb();
-    // OTP is strictly for verifying/linking a mobile number on an authenticated Google account
+    // OTP is strictly for verifying/linking a mobile number on an authenticated Google account.
+    // Auth layer enforces Same-Origin CSRF strictly for cookie-authenticated mutations.
     await requireCustomerAuth(req, db);
     const body = otpRequestSchema.parse(await req.json());
     const ip = getClientIp(req);

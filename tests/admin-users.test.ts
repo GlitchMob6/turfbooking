@@ -91,6 +91,7 @@ describe("Super Admin User Database, Remove User & Batched Availability", () => 
     const res = await DELETE(
       new Request(`http://localhost/api/admin/users/${u!.id}`, {
         method: "DELETE",
+        headers: { origin: "http://localhost", host: "localhost" },
       }),
       { params: Promise.resolve({ id: u!.id }) }
     );
@@ -230,6 +231,7 @@ describe("Super Admin User Database, Remove User & Batched Availability", () => 
     const blockedRes = await DELETE(
       new Request(`http://localhost/api/admin/users/${u!.id}`, {
         method: "DELETE",
+        headers: { origin: "http://localhost", host: "localhost" },
       }),
       { params: Promise.resolve({ id: u!.id }) }
     );
@@ -238,6 +240,7 @@ describe("Super Admin User Database, Remove User & Batched Availability", () => 
     const forcedRes = await DELETE(
       new Request(`http://localhost/api/admin/users/${u!.id}?force=true`, {
         method: "DELETE",
+        headers: { origin: "http://localhost", host: "localhost" },
       }),
       { params: Promise.resolve({ id: u!.id }) }
     );

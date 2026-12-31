@@ -11,9 +11,17 @@ import {
 } from "@/db/schema";
 import { getCurrentAdmin } from "@/lib/admin-auth";
 import { getCurrentUser } from "@/lib/auth";
-import { AppError } from "@/lib/http";
+import { AppError, assertSameOrigin } from "@/lib/http";
 import { tryVerifyBearerFromRequest } from "./jwt";
 import type { AdminActor } from "./permissions";
+
+const MUTATION_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function assertCookieMutationOrigin(req: Request): void {
+  if (MUTATION_METHODS.has(req.method.toUpperCase())) {
+    assertSameOrigin(req);
+  }
+}
 
 export interface ResolvedCustomerAuth {
   id: string;
@@ -67,6 +75,7 @@ export async function requireCustomerAuth(
   if (!cookieUser) {
     throw new AppError("Authentication required.", 401, "UNAUTHORIZED");
   }
+  assertCookieMutationOrigin(req);
   return {
     id: cookieUser.id,
     phoneE164: cookieUser.phoneE164,
@@ -80,7 +89,9 @@ export async function requireCustomerAuth(
 /**
  * Dual authentication for Staff / Owner / Manager / Super Admin routes:
  * - Bearer JWT is allowed ONLY for STAFF (web-only roles are blocked at token issuance too).
- * - Cookie auth preserves full web portal access for SUPER_ADMIN, OWNER, MANAGER, and STAFF.
+ * - Invalid/malformed Bearer throws 401 immediately (never falls back to cookie or bypasses CSRF).
+ * - Cookie auth preserves full web portal access for SUPER_ADMIN, OWNER, MANAGER, and STAFF,
+ *   and enforces strict Same-Origin CSRF checks on all state-mutating methods.
  */
 export async function requireAdminActorAuth(
   req: Request,
@@ -121,6 +132,7 @@ export async function requireAdminActorAuth(
   if (!cookieAdmin) {
     throw new AppError("Authentication required.", 401, "UNAUTHORIZED");
   }
+  assertCookieMutationOrigin(req);
   return {
     id: cookieAdmin.id,
     email: cookieAdmin.email,
