@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
+import { and, eq, isNull, lt, lte, or } from "drizzle-orm";
 import type { AppDb } from "@/db";
+import { refundAttempts } from "@/db/schema";
 import { env } from "@/lib/env";
 import { markReservationFeeCaptured } from "@/lib/marketplace/booking-lifecycle";
 
@@ -226,6 +228,137 @@ export async function fetchCashfreeOrderPaymentStatus(orderId: string): Promise<
     paidAmountPaise: Math.round(Number(success.payment_amount ?? 0) * 100),
     mock: false,
   };
+}
+
+export function buildDeterministicRefundId(
+  bookingId: string,
+  reasonCode: string
+): string {
+  const safeReason = reasonCode
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "")
+    .slice(0, 16) || "refund";
+  return `rfnd_${bookingId.replace(/-/g, "").slice(0, 16)}_${safeReason}`;
+}
+
+/**
+ * Idempotently queues a persistent refund attempt (never duplicates on retries).
+ */
+export async function ensureRefundAttempt(
+  db: AppDb,
+  params: {
+    bookingId: string;
+    orderId: string;
+    amountPaise: number;
+    reasonCode: string;
+    reason: string;
+    ledgerEntryId?: string | null;
+    now?: Date;
+  }
+): Promise<{ refundId: string; created: boolean }> {
+  const now = params.now ?? new Date();
+  const refundId = buildDeterministicRefundId(params.bookingId, params.reasonCode);
+  const inserted = await db
+    .insert(refundAttempts)
+    .values({
+      refundId,
+      bookingId: params.bookingId,
+      ledgerEntryId: params.ledgerEntryId ?? null,
+      orderId: params.orderId,
+      amountPaise: params.amountPaise,
+      currency: "INR",
+      reason: params.reason.slice(0, 240),
+      status: "PENDING",
+      attempts: 0,
+      nextRetryAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing({ target: refundAttempts.refundId })
+    .returning({ id: refundAttempts.id });
+  return { refundId, created: inserted.length > 0 };
+}
+
+/**
+ * Processes due refund attempts with exponential retry backoff.
+ * Failures remain observable in refund_attempts for Super Admin reconciliation.
+ */
+export async function processPendingRefundAttempts(
+  db: AppDb,
+  now: Date = new Date(),
+  limit = 20
+): Promise<{ processed: number; succeeded: number; failed: number }> {
+  const due = await db
+    .select()
+    .from(refundAttempts)
+    .where(
+      and(
+        or(
+          eq(refundAttempts.status, "PENDING"),
+          eq(refundAttempts.status, "FAILED")
+        ),
+        lt(refundAttempts.attempts, 5),
+        or(
+          isNull(refundAttempts.nextRetryAt),
+          lte(refundAttempts.nextRetryAt, now)
+        )
+      )
+    )
+    .limit(limit);
+
+  let succeeded = 0;
+  let failed = 0;
+  for (const row of due) {
+    const nextAttempt = row.attempts + 1;
+    try {
+      const res = await issueCashfreeRefund({
+        orderId: row.orderId ?? "",
+        refundId: row.refundId,
+        amountPaise: row.amountPaise,
+        note: row.reason,
+      });
+      const nextStatus =
+        res.status === "SUCCESS"
+          ? "SUCCEEDED"
+          : res.status === "FAILED" || res.status === "CANCELLED"
+            ? "FAILED"
+            : "PROCESSING";
+      await db
+        .update(refundAttempts)
+        .set({
+          cfRefundId: res.cfRefundId,
+          status: nextStatus,
+          attempts: nextAttempt,
+          lastError: null,
+          lastCheckedAt: now,
+          nextRetryAt:
+            nextStatus === "FAILED"
+              ? new Date(now.getTime() + 5 * 60_000 * Math.pow(2, nextAttempt))
+              : null,
+          updatedAt: now,
+        })
+        .where(eq(refundAttempts.id, row.id));
+      succeeded += 1;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message.slice(0, 240) : "Refund error";
+      await db
+        .update(refundAttempts)
+        .set({
+          status: "FAILED",
+          attempts: nextAttempt,
+          lastError: msg,
+          lastCheckedAt: now,
+          nextRetryAt: new Date(
+            now.getTime() + 5 * 60_000 * Math.pow(2, nextAttempt)
+          ),
+          updatedAt: now,
+        })
+        .where(eq(refundAttempts.id, row.id));
+      failed += 1;
+    }
+  }
+
+  return { processed: due.length, succeeded, failed };
 }
 
 /**

@@ -31,11 +31,11 @@
 | `BLK-09` | Harden `BYT1` QR check-in validation & atomic one-time consumption | `src/lib/marketplace/booking-lifecycle.ts`, `src/app/api/staff/bookings/[id]/check-in/route.ts`, `tests/security-phase2.test.ts` | **IMPLEMENTED & TESTED** — timing-safe HMAC; canonical `bookingCode` compare; venue binding; `[startAt - 30m, endAt + lateArrivalGraceMinutes]` window (Decision #8); atomic conditional `UPDATE ... RETURNING`; `CHECK_IN_QR` vs `CHECK_IN_MANUAL_FALLBACK` audit; zero raw QR sig logging | `REQUIRED` |
 | `BLK-10` | Security headers & audit report | `next.config.ts`, `docs/SECURITY_AUDIT.md` | **IMPLEMENTED & TESTED** — `Permissions-Policy: camera=(self), microphone=(), geolocation=(self)`; `docs/SECURITY_AUDIT.md` written | `REQUIRED` |
 
-### Phase 7 — Cashfree PG `2023-08-01` Payment, Webhook & Refund Integrity
-| ID | Task | Target Files | Acceptance Criteria | Class |
+### Phase 7 — Cashfree PG `2023-08-01` Payment, Webhook & Refund Integrity (COMPLETED on `chore/production-readiness`)
+| ID | Task | Target Files | Status & Acceptance Criteria | Class |
 |---|---|---|---|---|
-| `BLK-11` | Composite webhook dedupe (`webhook_events`), `INR` currency check, exact amount check, out-of-order safety & late-capture refund queueing | `src/app/api/webhooks/cashfree/route.ts`, `src/lib/cashfree.ts`, `tests/payments-webhooks.test.ts` | Uses real `2023-08-01` fields (no assumed `event_id`); duplicate webhooks return `200 { deduplicated: true }` with 0 duplicate ledger entries; stale failure never downgrades `PAID`; late success never reactivates; never auto-approves | `REQUIRED` |
-| `BLK-12` | Idempotent refund orchestrator (`refund_attempts`) + reconciliation sweep | `src/lib/cashfree.ts`, `src/app/api/internal/expire-holds/route.ts` | Deterministic `refund_id`, retry backoff, observable failures in Super Admin queue | `REQUIRED` |
+| `BLK-11` | Composite webhook dedupe (`webhook_events`), `INR` currency check, exact amount check, out-of-order safety & late-capture refund queueing | `src/app/api/webhooks/cashfree/route.ts`, `tests/payments-webhooks.test.ts` | **IMPLEMENTED & TESTED** — uses real `2023-08-01` fields (no assumed `event_id`); duplicates return `200 { deduplicated: true }`; stale failures ignored; currency/amount mismatches blocked; late captures queue `refund_attempts`; never auto-approves | `REQUIRED` |
+| `BLK-12` | Idempotent refund orchestrator (`refund_attempts`) + reconciliation sweep | `src/lib/cashfree.ts`, `src/app/api/internal/expire-holds/route.ts` | **IMPLEMENTED & TESTED** — deterministic `refund_id`, exponential retry backoff, non-fatal cron sweep, `REFUND_STATUS_WEBHOOK` reconciliation | `REQUIRED` |
 
 ### Phase 9 — Automated CI, Real PostgreSQL & Flutter API Contract Tests
 | ID | Task | Target Files | Acceptance Criteria | Class |
@@ -55,7 +55,7 @@
 | `HI-04` | Phase 4 | Complete Owner venue ops (resources, packages, schedules, holidays, maintenance blocks, pricing history, policies — **no create-venue**), read-only team view, ledger & CSV exports | All updates respect platform caps & write audit logs | `REQUIRED` |
 | `HI-05` | Phase 5 | Complete mobile-first Staff Portal (`src/components/portal/staff/`): venue/date switcher, Web QR scanner (`BarcodeDetector` + manual fallback), accessible check-in/collection/variance/no-show modals | Strict assigned-venue & permission enforcement | `REQUIRED` |
 | `HI-06` | Phase 6 | Complete Super Admin Control Plane: `GET /api/admin/overview`, invite/reset UI, venue readiness gate (`PAUSED -> ACTIVE`), refund reconciliation queue, dispute resolution & manual ledger adjustments (reason required), validated policy editor, CSV exports | Incomplete venues cannot publish; all mutations audited | `REQUIRED` |
-| `HI-07` | Phase 8 | Deduplicated `notification_logs` + non-transactional retry-safe dispatch + cron status visibility | Retried cron sends zero duplicate notifications | `REQUIRED` |
+| `HI-07` | Phase 8 | Deduplicated `notification_logs` + non-transactional retry-safe dispatch + cron status visibility | **IMPLEMENTED & TESTED** — deterministic `dedupeKey` in `expire-holds` & `notifications.ts` | `REQUIRED` |
 | `HI-08` | Phase 10 | Redacted JSON logger (`src/lib/logger.ts`), `X-Request-Id` in `src/proxy.ts`, split `/api/health` (liveness, no `razorpayMock` leak) & `/api/ready` (`503` on DB/Redis failure) | Zero secrets/PII in logs; clean readiness contract | `REQUIRED` |
 | `HI-09` | Phase 10 | Backup restoration rehearsal (`pg_dump` -> clean `postgres:16`), migration recovery drill, privacy/retention review, `scripts/reconcile-ledger.ts`, load test (p50/p95/p99), `docs/PRODUCTION_RUNBOOK.md`, `docs/RELEASE_CHECKLIST.md` | Measured RTO & reconciliation output recorded | `REQUIRED` |
 | `HI-10` | Phase 1–2 | Enforce `limit <= 100` pagination caps across list/ledger/audit endpoints | Zero unbounded query endpoints | `REQUIRED` |

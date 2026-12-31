@@ -1,6 +1,12 @@
 import { and, eq } from "drizzle-orm";
 import type { AppDb } from "@/db";
-import { deviceTokens, owners, roleAssignments, venues } from "@/db/schema";
+import {
+  deviceTokens,
+  notificationLogs,
+  owners,
+  roleAssignments,
+  venues,
+} from "@/db/schema";
 
 export type NotificationType =
   | "BOOKING_REQUEST_RECEIVED"
@@ -47,8 +53,61 @@ export async function dispatchNotificationToSubject(
     subjectType: "USER" | "ADMIN";
     subjectId: string;
     payload: NotificationPayload;
+    dedupeKey?: string;
   }
-): Promise<{ delivered: number; mode: "mock" | "fcm" }> {
+): Promise<{ delivered: number; mode: "mock" | "fcm"; deduplicated?: boolean }> {
+  let logRowId: string | null = null;
+  if (params.dedupeKey) {
+    const [existing] = await db
+      .select({ id: notificationLogs.id, status: notificationLogs.status })
+      .from(notificationLogs)
+      .where(eq(notificationLogs.dedupeKey, params.dedupeKey));
+    if (existing?.status === "SENT" || existing?.status === "SKIPPED") {
+      return { delivered: 0, mode: "mock", deduplicated: true };
+    }
+    if (!existing) {
+      const inserted = await db
+        .insert(notificationLogs)
+        .values({
+          dedupeKey: params.dedupeKey,
+          type: params.payload.type,
+          subjectType: params.subjectType,
+          subjectId: params.subjectId,
+          bookingId: params.payload.bookingId ?? null,
+          status: "PENDING",
+          attempts: 1,
+        })
+        .onConflictDoNothing({ target: notificationLogs.dedupeKey })
+        .returning({ id: notificationLogs.id });
+      if (inserted.length === 0) {
+        return { delivered: 0, mode: "mock", deduplicated: true };
+      }
+      logRowId = inserted[0]!.id;
+    } else {
+      logRowId = existing.id;
+    }
+  }
+
+  const updateLog = async (
+    status: "SENT" | "SKIPPED" | "FAILED",
+    lastError?: string
+  ) => {
+    if (!logRowId) return;
+    try {
+      await db
+        .update(notificationLogs)
+        .set({
+          status,
+          lastError: lastError?.slice(0, 240) ?? null,
+          sentAt: status === "SENT" ? new Date() : null,
+          updatedAt: new Date(),
+        })
+        .where(eq(notificationLogs.id, logRowId));
+    } catch {
+      // Never let log update break caller flow
+    }
+  };
+
   const tokens = await db
     .select({ fcmToken: deviceTokens.fcmToken })
     .from(deviceTokens)
@@ -60,6 +119,7 @@ export async function dispatchNotificationToSubject(
     );
 
   if (tokens.length === 0) {
+    await updateLog("SKIPPED", "NO_DEVICE_TOKENS");
     return { delivered: 0, mode: "mock" };
   }
 
@@ -73,6 +133,7 @@ export async function dispatchNotificationToSubject(
         `[NOTIFY:DEV] type=${params.payload.type} target=${params.subjectType} count=${tokens.length} route=${safeRoute}`
       );
     }
+    await updateLog("SENT");
     return { delivered: tokens.length, mode: "mock" };
   }
 
@@ -109,6 +170,7 @@ export async function dispatchNotificationToSubject(
     }
   }
 
+  await updateLog(delivered > 0 ? "SENT" : "FAILED", delivered === 0 ? "FCM_SEND_FAILED" : undefined);
   return { delivered, mode: "fcm" };
 }
 

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { inArray } from "drizzle-orm";
 import { getDb } from "@/db";
 import { marketplaceBookings } from "@/db/schema";
+import { processPendingRefundAttempts } from "@/lib/cashfree";
 import { expireOverdueHolds } from "@/lib/bookings";
 import { safeEqualHex } from "@/lib/crypto";
 import { getCronSecret } from "@/lib/env";
@@ -69,6 +70,7 @@ async function handle(req: Request) {
       await dispatchNotificationToSubject(db, {
         subjectType: "USER",
         subjectId: cid,
+        dedupeKey: `${item.type}:${item.id}`,
         payload: {
           type: item.type,
           title: item.title,
@@ -78,6 +80,14 @@ async function handle(req: Request) {
         },
       });
     }
+  }
+
+  // Non-fatal refund retry/reconciliation sweep
+  let refundSweep = { processed: 0, succeeded: 0, failed: 0 };
+  try {
+    refundSweep = await processPendingRefundAttempts(db, now);
+  } catch {
+    // Keep cron hold/approval sweeps healthy even during transient gateway outages
   }
 
   return NextResponse.json({
@@ -90,6 +100,7 @@ async function handle(req: Request) {
       reminded30m: attendanceSweep.reminded30m.length,
       reminded10m: attendanceSweep.reminded10m.length,
       autoCancelledNoConfirm: attendanceSweep.autoCancelled.length,
+      refundSweep,
     },
   });
 }
