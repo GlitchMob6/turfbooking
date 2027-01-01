@@ -61,27 +61,43 @@ jobs:
           cache: "npm"
       - name: Install PostgreSQL client
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
-      - name: Enable btree_gist and run bootstrap + forward migrations
+      - name: Enable btree_gist and run bootstrap + ordered forward migrations
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS btree_gist;"
           npm ci
           npx tsx src/db/migrate.ts
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0001_gist_and_indexes.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0002_marketplace_foundation.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0003_marketplace_lifecycle_columns.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0004_phase3_auth_and_cashfree.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0005_production_readiness.sql
-      - name: Verify btree_gist exclusion constraint exists
+          # Re-run 0005 to verify migration idempotency
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0005_production_readiness.sql
+      - name: Verify btree_gist exclusion constraints and Phase 1 tables exist
         run: |
-          COUNT=$(psql "$DATABASE_URL" -tAc "SELECT count(*) FROM pg_constraint WHERE conrelid = 'resource_allocations'::regclass AND contype = 'x';")
-          echo "Exclusion constraints on resource_allocations: $COUNT"
-          test "$COUNT" -ge 1
+          RES_COUNT=$(psql "$DATABASE_URL" -tAc "SELECT count(*) FROM pg_constraint WHERE conrelid = 'resource_allocations'::regclass AND contype = 'x';")
+          GND_COUNT=$(psql "$DATABASE_URL" -tAc "SELECT count(*) FROM pg_constraint WHERE conrelid = 'ground_allocations'::regclass AND contype = 'x';")
+          echo "Exclusion constraints: resource_allocations=$RES_COUNT ground_allocations=$GND_COUNT"
+          test "$RES_COUNT" -ge 1
+          test "$GND_COUNT" -ge 1
+          for tbl in password_reset_tokens webhook_events refund_attempts notification_logs; do
+            EXISTS=$(psql "$DATABASE_URL" -tAc "SELECT to_regclass('public.$tbl') IS NOT NULL;")
+            echo "Table $tbl exists=$EXISTS"
+            test "$EXISTS" = "t"
+          done
       - name: Run real PostgreSQL concurrency suite (fails if skipped)
         run: |
           npx vitest run tests/concurrency-pg.test.ts --reporter=json --outputFile=/tmp/pg-results.json
           node -e "
             const r = require('/tmp/pg-results.json');
-            if (r.numPendingTests > 0 || r.numPassedTests === 0 || r.numFailedTests > 0) {
+            if (r.numPendingTests > 0 || r.numPassedTests < 3 || r.numFailedTests > 0 || r.numTotalTests < 3) {
               console.error('Real PG concurrency suite did not fully execute & pass:', r);
               process.exit(1);
             }
           "
+      - name: Cleanup temp test artifacts
+        if: always()
+        run: rm -f /tmp/pg-results.json
 
   build-checks:
     name: Next.js & Cloudflare Worker Build
@@ -124,7 +140,21 @@ jobs:
         with:
           node-version: "22"
           cache: "npm"
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npx tsx src/db/migrate.ts
+      - name: Enable btree_gist and migrate E2E database
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS btree_gist;"
+          npx tsx src/db/migrate.ts
       - run: npx playwright test
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
