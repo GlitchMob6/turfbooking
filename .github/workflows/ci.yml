@@ -144,10 +144,19 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Enable btree_gist and migrate E2E database
+      - name: Enable btree_gist, migrate, and seed ephemeral E2E database
+        env:
+          E2E_ADMIN_EMAIL: e2e.admin@byp.test
+          E2E_ADMIN_PASSWORD: CiOnlyE2eAdminPassword!2027
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS btree_gist;"
           npx tsx src/db/migrate.ts
+          SEED_JSON=$(npx tsx scripts/seed-e2e.ts | tail -n 1)
+          echo "E2E seed output: $SEED_JSON"
+          CID=$(node -e "console.log(JSON.parse(process.argv[1]).customerId)" "$SEED_JSON")
+          echo "E2E_ADMIN_EMAIL=$E2E_ADMIN_EMAIL" >> "$GITHUB_ENV"
+          echo "E2E_ADMIN_PASSWORD=$E2E_ADMIN_PASSWORD" >> "$GITHUB_ENV"
+          echo "E2E_CUSTOMER_ID=$CID" >> "$GITHUB_ENV"
       - run: npx playwright test
       - name: Upload Playwright report on failure
         if: failure()
