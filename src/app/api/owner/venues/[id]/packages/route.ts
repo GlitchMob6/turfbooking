@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { packages } from "@/db/schema";
+import { packageResources, packages } from "@/db/schema";
 import { jsonError } from "@/lib/http";
 import { requireAdminActorAuth } from "@/lib/marketplace/auth-guard";
 import { assertOwnerOrSuperAdminForVenue } from "@/lib/marketplace/permissions";
@@ -30,7 +30,31 @@ export async function GET(
       .select()
       .from(packages)
       .where(eq(packages.venueId, id));
-    return NextResponse.json({ items });
+
+    const pkgIds = items.map((p) => p.id);
+    const links =
+      pkgIds.length > 0
+        ? await db
+            .select({
+              packageId: packageResources.packageId,
+              resourceId: packageResources.resourceId,
+            })
+            .from(packageResources)
+            .where(inArray(packageResources.packageId, pkgIds))
+        : [];
+    const resourceIdsByPkg = new Map<string, string[]>();
+    for (const link of links) {
+      const arr = resourceIdsByPkg.get(link.packageId) ?? [];
+      arr.push(link.resourceId);
+      resourceIdsByPkg.set(link.packageId, arr);
+    }
+
+    return NextResponse.json({
+      items: items.map((p) => ({
+        ...p,
+        resourceIds: resourceIdsByPkg.get(p.id) ?? [],
+      })),
+    });
   } catch (err) {
     return jsonError(err);
   }

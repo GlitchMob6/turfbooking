@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentAdmin } from "@/lib/admin-auth";
-import { OwnerPortalClient } from "@/components/marketplace/OwnerPortalClient";
+import { OwnerPortalShell } from "@/components/portal/owner/OwnerPortalShell";
 
 export const dynamic = "force-dynamic";
 
@@ -10,5 +10,5 @@ export default async function OwnerPortalPage() {
   if (admin.role !== "OWNER" && admin.role !== "SUPER_ADMIN") {
     redirect("/portal");
   }
-  return <OwnerPortalClient actorName={admin.name} role={admin.role} />;
+  return <OwnerPortalShell actorName={admin.name} role={admin.role} />;
 }

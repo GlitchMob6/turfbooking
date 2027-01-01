@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import type { AppDb } from "@/db";
 import {
   marketplaceBookings,
@@ -101,9 +101,18 @@ export async function isOwnerOfVenue(
         eq(roleAssignments.adminUserId, adminUserId),
         eq(roleAssignments.role, "OWNER"),
         eq(roleAssignments.isActive, true),
-        eq(roleAssignments.ownerId, venueRow.ownerId)
+        or(
+          // Venue-specific assignment grants access strictly to this venue (even when ownerId is null)
+          eq(roleAssignments.venueId, venueId),
+          // Owner-wide assignment grants access to all venues of that owner strictly when venueId IS NULL
+          and(
+            isNull(roleAssignments.venueId),
+            eq(roleAssignments.ownerId, venueRow.ownerId)
+          )
+        )
       )
-    );
+    )
+    .limit(1);
 
   return Boolean(assignment);
 }
@@ -210,12 +219,41 @@ export async function getAssignedVenueIds(
   }
 
   if (actor.role === "OWNER") {
-    const owned = await db
-      .select({ id: venues.id })
-      .from(venues)
-      .innerJoin(owners, eq(venues.ownerId, owners.id))
-      .where(eq(owners.adminUserId, actor.id));
-    return owned.map((v) => v.id);
+    const [directOwned, ownerAssignments] = await Promise.all([
+      db
+        .select({ id: venues.id })
+        .from(venues)
+        .innerJoin(owners, eq(venues.ownerId, owners.id))
+        .where(eq(owners.adminUserId, actor.id)),
+      db
+        .select({
+          ownerId: roleAssignments.ownerId,
+          venueId: roleAssignments.venueId,
+        })
+        .from(roleAssignments)
+        .where(
+          and(
+            eq(roleAssignments.adminUserId, actor.id),
+            eq(roleAssignments.role, "OWNER"),
+            eq(roleAssignments.isActive, true)
+          )
+        ),
+    ]);
+
+    const ids = new Set<string>(directOwned.map((v) => v.id));
+    const delegatedOwnerIds = new Set<string>();
+    for (const row of ownerAssignments) {
+      if (row.venueId) ids.add(row.venueId);
+      else if (row.ownerId) delegatedOwnerIds.add(row.ownerId);
+    }
+    if (delegatedOwnerIds.size > 0) {
+      const assignedOwnerVenues = await db
+        .select({ id: venues.id })
+        .from(venues)
+        .where(inArray(venues.ownerId, Array.from(delegatedOwnerIds)));
+      for (const v of assignedOwnerVenues) ids.add(v.id);
+    }
+    return Array.from(ids);
   }
 
   const assigned = await db

@@ -8,6 +8,7 @@ import {
   owners,
   platformPolicies,
   receipts,
+  refundAttempts,
   users,
   venueHolidays,
   venueSchedules,
@@ -100,20 +101,24 @@ async function recordFullRefundIntent(
   actorId: string | null,
   refundPaise: number,
   isPartial: boolean
-): Promise<void> {
-  if (refundPaise <= 0) return;
-  await tx.insert(financialLedger).values({
-    bookingId: booking.id,
-    venueId: booking.venueId,
-    ownerId,
-    entryType: isPartial ? "REFUND_INITIATED_PARTIAL" : "REFUND_INITIATED_FULL",
-    direction: "DEBIT",
-    amountPaise: refundPaise,
-    referenceId: booking.bookingCode,
-    reason,
-    actorType,
-    actorId,
-  });
+): Promise<string | null> {
+  if (refundPaise <= 0) return null;
+  const [inserted] = await tx
+    .insert(financialLedger)
+    .values({
+      bookingId: booking.id,
+      venueId: booking.venueId,
+      ownerId,
+      entryType: isPartial ? "REFUND_INITIATED_PARTIAL" : "REFUND_INITIATED_FULL",
+      direction: "DEBIT",
+      amountPaise: refundPaise,
+      referenceId: booking.bookingCode,
+      reason,
+      actorType,
+      actorId,
+    })
+    .returning({ id: financialLedger.id });
+  return inserted?.id ?? null;
 }
 
 async function applyFreeBookingWarning(
@@ -973,13 +978,30 @@ export async function cancelBookingByCustomer(
   });
 }
 
+export function buildDeterministicRefundId(
+  bookingId: string,
+  reasonCode: string
+): string {
+  const safeReason =
+    reasonCode
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "")
+      .slice(0, 16) || "refund";
+  return `rfnd_${bookingId.replace(/-/g, "").slice(0, 16)}_${safeReason}`;
+}
+
 /**
  * Venue-initiated cancellation (Owner / Manager w/ bookings.manage / Super Admin) -> 100% refund.
  */
 export async function cancelBookingByVenue(
   db: AppDb,
   actor: AdminActor,
-  params: { bookingId: string; reason: string; now?: Date }
+  params: {
+    bookingId: string;
+    reason: string;
+    actorLabel?: string;
+    now?: Date;
+  }
 ) {
   const now = params.now ?? new Date();
   const [pre] = await db
@@ -1018,8 +1040,9 @@ export async function cancelBookingByVenue(
     await releaseBookingAllocations(tx, booking.id);
     const needsRefund =
       booking.reservationFeeStatus === "PAID" && booking.reservationFeePaise > 0;
+    let refundId: string | null = null;
     if (needsRefund) {
-      await recordFullRefundIntent(
+      const ledgerEntryId = await recordFullRefundIntent(
         tx,
         booking,
         venue!.ownerId,
@@ -1035,6 +1058,29 @@ export async function cancelBookingByVenue(
         booking.reservationFeePaise,
         false
       );
+
+      const deterministicRefundId = buildDeterministicRefundId(
+        booking.id,
+        "venue_cancel"
+      );
+      await tx
+        .insert(refundAttempts)
+        .values({
+          refundId: deterministicRefundId,
+          bookingId: booking.id,
+          ledgerEntryId,
+          orderId: `${booking.bookingCode}-FEE`,
+          amountPaise: booking.reservationFeePaise,
+          currency: "INR",
+          reason: `Cancelled by venue: ${params.reason}`.slice(0, 240),
+          status: "PENDING",
+          attempts: 0,
+          nextRetryAt: now,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing({ target: refundAttempts.refundId });
+      refundId = deterministicRefundId;
     }
 
     const [updated] = await tx
@@ -1052,7 +1098,28 @@ export async function cancelBookingByVenue(
       .where(eq(marketplaceBookings.id, booking.id))
       .returning();
 
-    return { booking: updated!, refundPaise: needsRefund ? booking.reservationFeePaise : 0 };
+    await tx.insert(auditLogs).values({
+      actorType: "ADMIN",
+      actorId: actor.id,
+      actorLabel: params.actorLabel ?? actor.role,
+      action: "BOOKING_CANCELLED_BY_VENUE",
+      entityType: "BOOKING",
+      entityId: booking.id,
+      afterJson: {
+        bookingCode: booking.bookingCode,
+        venueId: booking.venueId,
+        refundPaise: needsRefund ? booking.reservationFeePaise : 0,
+        refundId,
+        reason: params.reason,
+      },
+      createdAt: now,
+    });
+
+    return {
+      booking: updated!,
+      refundPaise: needsRefund ? booking.reservationFeePaise : 0,
+      refundId,
+    };
   });
 }
 

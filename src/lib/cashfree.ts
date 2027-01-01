@@ -3,7 +3,12 @@ import { and, eq, isNull, lt, lte, or } from "drizzle-orm";
 import type { AppDb } from "@/db";
 import { refundAttempts } from "@/db/schema";
 import { env } from "@/lib/env";
-import { markReservationFeeCaptured } from "@/lib/marketplace/booking-lifecycle";
+import {
+  buildDeterministicRefundId,
+  markReservationFeeCaptured,
+} from "@/lib/marketplace/booking-lifecycle";
+
+export { buildDeterministicRefundId };
 
 const CASHFREE_API_VERSION = "2023-08-01";
 const MAX_WEBHOOK_SKEW_SECONDS = 300; // ±5 minutes replay protection
@@ -323,17 +328,6 @@ export async function fetchCashfreeOrderPaymentStatus(orderId: string): Promise<
     currency: String(success.payment_currency ?? "").toUpperCase(),
     mock: false,
   };
-}
-
-export function buildDeterministicRefundId(
-  bookingId: string,
-  reasonCode: string
-): string {
-  const safeReason = reasonCode
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "")
-    .slice(0, 16) || "refund";
-  return `rfnd_${bookingId.replace(/-/g, "").slice(0, 16)}_${safeReason}`;
 }
 
 /**

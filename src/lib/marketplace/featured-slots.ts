@@ -227,8 +227,14 @@ export async function getVenueAvailabilitySummaries(
       });
     }
 
-    const basePackages = vPackages.filter((p) => !p.isWholeVenue);
-    const candidatePackages = basePackages.length > 0 ? basePackages : vPackages;
+    const activeResIds = new Set(vResources.map((r) => r.id));
+    const bookablePackages = vPackages.filter((p) => {
+      if (p.isWholeVenue) return vResources.length > 0;
+      const mapped = resIdsByPkg.get(p.id) ?? [];
+      return mapped.length > 0 && mapped.every((rid) => activeResIds.has(rid));
+    });
+    const basePackages = bookablePackages.filter((p) => !p.isWholeVenue);
+    const candidatePackages = basePackages.length > 0 ? basePackages : bookablePackages;
     const byStart = new Map<string, VenueQuickSlot>();
 
     for (const pkg of candidatePackages) {

@@ -321,6 +321,7 @@ export async function getPublicVenueDetail(db: AppDb, idOrSlug: string) {
       .limit(20),
   ]);
 
+  const activeResourceIds = new Set(vResources.map((r) => r.id));
   const pkgIds = vPackages.map((p) => p.id);
   const pkgMaps =
     pkgIds.length > 0
@@ -329,6 +330,31 @@ export async function getPublicVenueDetail(db: AppDb, idOrSlug: string) {
           .from(packageResources)
           .where(inArray(packageResources.packageId, pkgIds))
       : [];
+
+  // Mirror allocation.ts: non-whole-venue packages are bookable only when they have >= 1
+  // mapped resource and every mapped resource is active; whole-venue packages require >= 1 active resource.
+  const bookablePackages = vPackages
+    .map((p) => {
+      const resourceIds = p.isWholeVenue
+        ? vResources.map((r) => r.id)
+        : pkgMaps.filter((m) => m.packageId === p.id).map((m) => m.resourceId);
+      const isBookable = p.isWholeVenue
+        ? resourceIds.length > 0
+        : resourceIds.length > 0 &&
+          resourceIds.every((rid) => activeResourceIds.has(rid));
+      return isBookable
+        ? {
+            id: p.id,
+            code: p.code,
+            name: p.name,
+            description: p.description,
+            isWholeVenue: p.isWholeVenue,
+            bundleMultiplier: Number(p.bundleMultiplier),
+            resourceIds,
+          }
+        : null;
+    })
+    .filter((p): p is NonNullable<typeof p> => p !== null);
 
   return {
     venue: {
@@ -361,17 +387,7 @@ export async function getPublicVenueDetail(db: AppDb, idOrSlug: string) {
       },
     },
     resources: vResources,
-    packages: vPackages.map((p) => ({
-      id: p.id,
-      code: p.code,
-      name: p.name,
-      description: p.description,
-      isWholeVenue: p.isWholeVenue,
-      bundleMultiplier: Number(p.bundleMultiplier),
-      resourceIds: p.isWholeVenue
-        ? vResources.map((r) => r.id)
-        : pkgMaps.filter((m) => m.packageId === p.id).map((m) => m.resourceId),
-    })),
+    packages: bookablePackages,
     schedules: vSchedules,
     holidays: vHolidays,
     recentReviews: vReviews,
@@ -484,6 +500,7 @@ export async function getVenueAvailability(
       h.endAt.getTime() > dayStart.getTime()
   );
 
+  const activeResourceIds = new Set(vResources.map((r) => r.id));
   const pkgIds = vPackages.map((p) => p.id);
   const pkgMaps =
     pkgIds.length > 0
@@ -492,6 +509,14 @@ export async function getVenueAvailability(
           .from(packageResources)
           .where(inArray(packageResources.packageId, pkgIds))
       : [];
+
+  const bookablePackages = vPackages.filter((p) => {
+    if (p.isWholeVenue) return vResources.length > 0;
+    const mapped = pkgMaps
+      .filter((m) => m.packageId === p.id)
+      .map((m) => m.resourceId);
+    return mapped.length > 0 && mapped.every((rid) => activeResourceIds.has(rid));
+  });
 
   const todayLocal = formatDateInTimezone(now, venue.timezone);
   const bookableDates = Array.from(
@@ -533,7 +558,7 @@ export async function getVenueAvailability(
     });
   }
 
-  const packagesWithAvailability = vPackages.map((p) => {
+  const packagesWithAvailability = bookablePackages.map((p) => {
     const resIds = p.isWholeVenue
       ? vResources.map((r) => r.id)
       : pkgMaps.filter((m) => m.packageId === p.id).map((m) => m.resourceId);
