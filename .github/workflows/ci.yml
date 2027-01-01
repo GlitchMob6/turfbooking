@@ -148,16 +148,26 @@ jobs:
         env:
           E2E_ADMIN_EMAIL: e2e.admin@byp.test
           E2E_ADMIN_PASSWORD: CiOnlyE2eAdminPassword!2027
+          E2E_STAFF_PASSWORD: CiOnlyE2eStaffPassword!2027
+          E2E_STAFF_FIXTURES_PATH: /tmp/e2e-staff-fixtures.json
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS btree_gist;"
           npx tsx src/db/migrate.ts
           SEED_JSON=$(npx tsx scripts/seed-e2e.ts | tail -n 1)
           echo "E2E seed output: $SEED_JSON"
           CID=$(node -e "console.log(JSON.parse(process.argv[1]).customerId)" "$SEED_JSON")
+          STAFF_SEED_JSON=$(npx tsx scripts/seed-e2e-staff.ts | tail -n 1)
+          echo "Staff E2E seed output: $STAFF_SEED_JSON"
+          test -s "$E2E_STAFF_FIXTURES_PATH"
           echo "E2E_ADMIN_EMAIL=$E2E_ADMIN_EMAIL" >> "$GITHUB_ENV"
           echo "E2E_ADMIN_PASSWORD=$E2E_ADMIN_PASSWORD" >> "$GITHUB_ENV"
           echo "E2E_CUSTOMER_ID=$CID" >> "$GITHUB_ENV"
+          echo "E2E_STAFF_PASSWORD=$E2E_STAFF_PASSWORD" >> "$GITHUB_ENV"
+          echo "E2E_STAFF_FIXTURES_PATH=$E2E_STAFF_FIXTURES_PATH" >> "$GITHUB_ENV"
       - run: npx playwright test
+      - name: Cleanup temp Staff E2E fixtures
+        if: always()
+        run: rm -f /tmp/e2e-staff-fixtures.json
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4
