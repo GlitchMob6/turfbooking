@@ -6,66 +6,87 @@
 	"compatibility_flags": [
 		"nodejs_compat"
 	],
+	"observability": {
+		"enabled": true
+	},
+	// Note: Wrangler named environments (env.staging / env.production) inherit ONLY
+	// top-level main, compatibility_*, and observability. Bindings (assets, hyperdrive),
+	// triggers, and vars MUST be explicitly declared per environment below.
 	"assets": {
 		"directory": ".open-next/assets",
 		"binding": "ASSETS"
 	},
-	"observability": {
-		"enabled": true
-	},
-	// Runs every minute to expire pending payments, manual approvals, and attendance windows
-	"triggers": {
-		"crons": [
-			"* * * * *"
-		]
-	},
+	// Default (development-safe) config — NO demo OTP credentials and NO mock SMS flag.
 	"vars": {
-		"APP_ENV": "staging",
+		"APP_ENV": "development",
 		"LEGACY_ROUTES_ENABLED": "false",
 		"NEXT_PUBLIC_BRAND_NAME": "BookYourPlay",
 		"NEXT_PUBLIC_SUPPORT_PHONE": "",
-		"SMS_PROVIDER": "mock",
-		"DEMO_OTP_PHONE": "+918888888888",
-		"DEMO_OTP_CODE": "000000",
 		"CASHFREE_ENV": "SANDBOX",
 		"GOOGLE_CLIENT_ID": "357558246873-vhm2oquh73pr989846g5n3n12a40qamm.apps.googleusercontent.com",
 		"NEXT_PUBLIC_GOOGLE_CLIENT_ID": "357558246873-vhm2oquh73pr989846g5n3n12a40qamm.apps.googleusercontent.com"
 	},
-	"hyperdrive": [
-		{
-			"binding": "HYPERDRIVE",
-			"id": "15c1468b986845aa840506a3b1a5f4e6"
-		}
-	],
 	"env": {
 		"staging": {
 			"name": "turfbooking-staging",
+			"assets": {
+				"directory": ".open-next/assets",
+				"binding": "ASSETS"
+			},
+			// Runs every minute to expire pending payments, manual approvals, and attendance windows
+			"triggers": {
+				"crons": [
+					"* * * * *"
+				]
+			},
+			"hyperdrive": [
+				{
+					"binding": "HYPERDRIVE",
+					// Replace with dedicated staging Hyperdrive ID once provisioned
+					"id": "15c1468b986845aa840506a3b1a5f4e6"
+				}
+			],
 			"vars": {
 				"APP_ENV": "staging",
 				"LEGACY_ROUTES_ENABLED": "false",
 				"NEXT_PUBLIC_BRAND_NAME": "BookYourPlay",
+				"NEXT_PUBLIC_SUPPORT_PHONE": "",
+				"SMS_PROVIDER": "mock",
 				"CASHFREE_ENV": "SANDBOX",
-				"SMS_PROVIDER": "mock"
+				"GOOGLE_CLIENT_ID": "357558246873-vhm2oquh73pr989846g5n3n12a40qamm.apps.googleusercontent.com",
+				"NEXT_PUBLIC_GOOGLE_CLIENT_ID": "357558246873-vhm2oquh73pr989846g5n3n12a40qamm.apps.googleusercontent.com"
 			}
 		},
 		"production": {
 			"name": "turfbooking-production",
+			"assets": {
+				"directory": ".open-next/assets",
+				"binding": "ASSETS"
+			},
+			// Runs every minute to expire pending payments, manual approvals, and attendance windows
+			"triggers": {
+				"crons": [
+					"* * * * *"
+				]
+			},
+			"hyperdrive": [
+				{
+					"binding": "HYPERDRIVE",
+					"id": "15c1468b986845aa840506a3b1a5f4e6"
+				}
+			],
+			// Strict production vars: NO SMS_PROVIDER=mock, NO DEMO_OTP_*, NO CASHFREE_MOCK_MODE.
+			// Secrets (JWT_SECRET, QR_SIGNING_SECRET, AUTH_SECRET, OTP_PEPPER, CRON_SECRET,
+			// CASHFREE_*, UPSTASH_REDIS_*, SMS provider creds) MUST be set via `wrangler secret put`.
 			"vars": {
 				"APP_ENV": "production",
 				"LEGACY_ROUTES_ENABLED": "false",
 				"NEXT_PUBLIC_BRAND_NAME": "BookYourPlay",
-				"CASHFREE_ENV": "PRODUCTION"
+				"NEXT_PUBLIC_SUPPORT_PHONE": "",
+				"CASHFREE_ENV": "PRODUCTION",
+				"GOOGLE_CLIENT_ID": "357558246873-vhm2oquh73pr989846g5n3n12a40qamm.apps.googleusercontent.com",
+				"NEXT_PUBLIC_GOOGLE_CLIENT_ID": "357558246873-vhm2oquh73pr989846g5n3n12a40qamm.apps.googleusercontent.com"
 			}
 		}
 	}
-	// Optional production PostgreSQL pooling on Cloudflare Workers via Hyperdrive:
-	// 1. Run: npx.cmd wrangler hyperdrive create byt-pg --connection-string="postgresql://..."
-	// 2. Uncomment below and paste the returned id:
-	// ,
-	// "hyperdrive": [
-	//   {
-	//     "binding": "HYPERDRIVE",
-	//     "id": "REPLACE_WITH_YOUR_HYPERDRIVE_ID"
-	//   }
-	// ]
 }

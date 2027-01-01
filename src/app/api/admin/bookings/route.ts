@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { and, desc, eq, ilike, or } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, or } from "drizzle-orm";
 import { getDb } from "@/db";
 import { bookings, turfs } from "@/db/schema";
 import { getCurrentAdmin } from "@/lib/admin-auth";
 import { expireOverdueHolds, getGroundCodesByBookingIds } from "@/lib/bookings";
+import { getAuthorizedLegacyTurfIds } from "@/lib/marketplace/permissions";
 import { AppError, jsonError } from "@/lib/http";
 
 export async function GET(req: Request) {
@@ -11,16 +12,28 @@ export async function GET(req: Request) {
     const admin = await getCurrentAdmin();
     if (!admin) throw new AppError("Unauthorized", 401, "UNAUTHORIZED");
 
+    const db = await getDb();
+    const authorizedTurfIds = await getAuthorizedLegacyTurfIds(
+      db,
+      { id: admin.id, role: admin.role },
+      "bookings.view"
+    );
+    if (authorizedTurfIds !== null && authorizedTurfIds.length === 0) {
+      return NextResponse.json({ bookings: [] });
+    }
+
     const { searchParams } = new URL(req.url);
     const date = searchParams.get("date");
     const status = searchParams.get("status");
     const source = searchParams.get("source");
     const q = searchParams.get("q")?.trim();
 
-    const db = await getDb();
     await expireOverdueHolds(db);
 
     const conditions = [];
+    if (authorizedTurfIds !== null) {
+      conditions.push(inArray(bookings.turfId, authorizedTurfIds));
+    }
     if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
       conditions.push(eq(bookings.businessDate, date));
     }

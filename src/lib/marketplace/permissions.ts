@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import type { AppDb } from "@/db";
 import {
   marketplaceBookings,
@@ -284,4 +284,97 @@ export async function assertOwnerFinancialAccess(
       "TENANT_ACCESS_DENIED"
     );
   }
+}
+
+/**
+ * Legacy turf authorization guard backed by venues.legacyTurfId.
+ * - SUPER_ADMIN: platform-wide access (including unlinked legacy turfs).
+ * - OWNER / MANAGER / STAFF: allowed ONLY if the legacy turf is linked to a venue
+ *   where the actor passes assertVenuePermission(requiredPermission).
+ * Fails closed (403) for unlinked legacy turfs.
+ */
+export async function assertLegacyTurfPermission(
+  db: AppDb,
+  actor: AdminActor,
+  turfId: string,
+  requiredPermission: VenuePermission
+): Promise<{ venueId: string | null }> {
+  if (actor.role === "SUPER_ADMIN") {
+    const [linked] = await db
+      .select({ id: venues.id })
+      .from(venues)
+      .where(eq(venues.legacyTurfId, turfId));
+    return { venueId: linked?.id ?? null };
+  }
+
+  const [linked] = await db
+    .select({ id: venues.id })
+    .from(venues)
+    .where(eq(venues.legacyTurfId, turfId));
+
+  if (!linked) {
+    throw new AppError(
+      "You are not authorized to access this venue.",
+      403,
+      "TENANT_ACCESS_DENIED"
+    );
+  }
+
+  await assertVenuePermission(db, actor, linked.id, requiredPermission);
+  return { venueId: linked.id };
+}
+
+/**
+ * Returns legacy turf IDs the actor is authorized to access for a given permission.
+ * - Returns null for SUPER_ADMIN (platform-wide, no filter required).
+ * - Returns string[] (possibly empty) for OWNER / MANAGER / STAFF.
+ */
+export async function getAuthorizedLegacyTurfIds(
+  db: AppDb,
+  actor: AdminActor,
+  requiredPermission: VenuePermission
+): Promise<string[] | null> {
+  if (actor.role === "SUPER_ADMIN") return null;
+
+  let venueIds: string[] = [];
+  if (actor.role === "OWNER") {
+    venueIds = await getAssignedVenueIds(db, actor);
+  } else {
+    const assigned = await db
+      .select({
+        venueId: roleAssignments.venueId,
+        permissions: roleAssignments.permissions,
+      })
+      .from(roleAssignments)
+      .where(
+        and(
+          eq(roleAssignments.adminUserId, actor.id),
+          eq(roleAssignments.role, actor.role),
+          eq(roleAssignments.isActive, true)
+        )
+      );
+    venueIds = assigned
+      .filter((r) => {
+        const perms = Array.isArray(r.permissions) ? r.permissions : [];
+        return Boolean(r.venueId) && perms.includes(requiredPermission);
+      })
+      .map((r) => r.venueId as string);
+  }
+
+  if (venueIds.length === 0) return [];
+
+  const linked = await db
+    .select({ legacyTurfId: venues.legacyTurfId })
+    .from(venues)
+    .where(
+      and(inArray(venues.id, venueIds), isNotNull(venues.legacyTurfId))
+    );
+
+  return Array.from(
+    new Set(
+      linked
+        .map((r) => r.legacyTurfId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0)
+    )
+  );
 }

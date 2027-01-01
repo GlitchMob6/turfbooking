@@ -1,4 +1,5 @@
 import { env } from "@/lib/env";
+import { logger } from "@/lib/logger";
 
 export interface SendOtpResult {
   delivered: boolean;
@@ -66,12 +67,17 @@ export async function sendOtpSms(
     return { delivered: true, provider: "twilio" };
   }
 
-  // Safe local/dev mock provider
-  console.log(`\n[SMS OTP MOCK] Phone: ${phoneE164} | Code: ${code} (valid 5 min)\n`);
+  // Hard-block mock SMS delivery in strict production (never fall back silently)
+  if (env.isStrictProduction) {
+    throw new Error("Mock SMS provider is not permitted in production.");
+  }
+
+  // Redacted mock event — NEVER log raw phone numbers or OTP codes
+  logger.info("sms_otp_mock_sent", { provider: "mock" });
   return {
     delivered: true,
     provider: "mock",
-    // Only expose devCode outside production with external Postgres
-    ...(env.isProd && env.hasExternalPostgres ? {} : { devCode: code }),
+    // Expose devCode strictly in non-production local development (never staging/prod)
+    ...(env.APP_ENV === "development" && !env.isProd ? { devCode: code } : {}),
   };
 }

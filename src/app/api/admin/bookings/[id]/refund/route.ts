@@ -8,13 +8,14 @@ import { issueRazorpayRefund } from "@/lib/razorpay";
 import { invalidateAvailability } from "@/lib/cache";
 import { writeAuditLog } from "@/lib/audit";
 import { getClientIp } from "@/lib/utils";
-import { AppError, assertSameOrigin, jsonError } from "@/lib/http";
+import { AppError, assertLegacyRoutesEnabled, assertSameOrigin, jsonError } from "@/lib/http";
 
 export async function POST(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    assertLegacyRoutesEnabled();
     assertSameOrigin(req);
     const admin = await getCurrentAdmin();
     if (!admin) throw new AppError("Unauthorized", 401, "UNAUTHORIZED");

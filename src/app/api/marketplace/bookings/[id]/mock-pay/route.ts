@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { marketplaceBookings } from "@/db/schema";
 import { reconcileCashfreePaymentCaptured } from "@/lib/cashfree";
-import { env } from "@/lib/env";
+import { env, getAppEnv } from "@/lib/env";
 import { AppError, jsonError } from "@/lib/http";
 import { releaseBookingAllocations } from "@/lib/marketplace/allocation";
 import { requireCustomerAuth } from "@/lib/marketplace/auth-guard";
@@ -16,14 +16,18 @@ const mockPaySchema = z.object({
 
 /**
  * Sandbox/dev-ONLY mock payment settlement route.
- * Hard-disabled (404) whenever real Cashfree PRODUCTION credentials are active.
- * Uses the exact same reconciliation state machine as the live webhook.
+ * Independently hard-disabled (404) whenever APP_ENV=production, CASHFREE_ENV=PRODUCTION,
+ * or mock mode is inactive. Uses the same reconciliation state machine as the live webhook.
  */
 export async function POST(
   req: Request,
   ctx: { params: Promise<{ id: string }> }
 ) {
-  if (!env.isCashfreeMock) {
+  if (
+    getAppEnv() === "production" ||
+    process.env.CASHFREE_ENV === "PRODUCTION" ||
+    !env.isCashfreeMock
+  ) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 

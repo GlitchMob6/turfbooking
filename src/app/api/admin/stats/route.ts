@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
 import { bookings } from "@/db/schema";
 import { getCurrentAdmin } from "@/lib/admin-auth";
 import { expireOverdueHolds } from "@/lib/bookings";
+import { getAuthorizedLegacyTurfIds } from "@/lib/marketplace/permissions";
 import { formatIstDate } from "@/lib/time";
 import { AppError, jsonError } from "@/lib/http";
 
@@ -16,12 +17,49 @@ export async function GET(req: Request) {
     const date = searchParams.get("date") || formatIstDate(new Date());
 
     const db = await getDb();
+    const actor = { id: admin.id, role: admin.role };
+    const authorizedTurfIds = await getAuthorizedLegacyTurfIds(
+      db,
+      actor,
+      "bookings.view"
+    );
+
+    if (authorizedTurfIds !== null && authorizedTurfIds.length === 0) {
+      return NextResponse.json({
+        date,
+        revenuePaidPaise: 0,
+        pendingCollectPaise: 0,
+        onlineCount: 0,
+        offlineCount: 0,
+        blockCount: 0,
+        activeHolds: 0,
+        occupancyPercent: 0,
+        totalBookings: 0,
+      });
+    }
+
+    const financeTurfIds = await getAuthorizedLegacyTurfIds(
+      db,
+      actor,
+      "finance.view"
+    );
+    const canViewFinance =
+      financeTurfIds === null || financeTurfIds.length > 0;
+    const financeSet = financeTurfIds ? new Set(financeTurfIds) : null;
+
     await expireOverdueHolds(db);
 
     const rows = await db
       .select()
       .from(bookings)
-      .where(eq(bookings.businessDate, date));
+      .where(
+        authorizedTurfIds === null
+          ? eq(bookings.businessDate, date)
+          : and(
+              eq(bookings.businessDate, date),
+              inArray(bookings.turfId, authorizedTurfIds)
+            )
+      );
 
     let revenuePaidPaise = 0;
     let pendingCollectPaise = 0;
@@ -50,10 +88,12 @@ export async function GET(req: Request) {
       if (r.source === "ONLINE") onlineCount += 1;
       if (r.source === "OFFLINE") offlineCount += 1;
 
-      if (r.paymentStatus === "PAID") {
-        revenuePaidPaise += r.totalPaise;
-      } else if (r.paymentStatus === "UNPAID" || r.paymentStatus === "PENDING") {
-        pendingCollectPaise += r.totalPaise;
+      if (canViewFinance && (!financeSet || financeSet.has(r.turfId))) {
+        if (r.paymentStatus === "PAID") {
+          revenuePaidPaise += r.totalPaise;
+        } else if (r.paymentStatus === "UNPAID" || r.paymentStatus === "PENDING") {
+          pendingCollectPaise += r.totalPaise;
+        }
       }
     }
 
@@ -65,8 +105,8 @@ export async function GET(req: Request) {
 
     return NextResponse.json({
       date,
-      revenuePaidPaise,
-      pendingCollectPaise,
+      revenuePaidPaise: canViewFinance ? revenuePaidPaise : 0,
+      pendingCollectPaise: canViewFinance ? pendingCollectPaise : 0,
       onlineCount,
       offlineCount,
       blockCount,

@@ -218,9 +218,11 @@ export const env = {
     return process.env.CASHFREE_ENV === "PRODUCTION" ? "PRODUCTION" : "SANDBOX";
   },
   get isCashfreeMock() {
-    const cfEnv = process.env.CASHFREE_ENV === "PRODUCTION" ? "PRODUCTION" : "SANDBOX";
-    // Hard-block mock mode in real production Cashfree environments
-    if (isProd && cfEnv === "PRODUCTION") return false;
+    // Hard-block mock mode whenever APP_ENV=production OR CASHFREE_ENV=PRODUCTION,
+    // regardless of missing or misconfigured Cashfree API keys/flags.
+    if (getAppEnv() === "production" || process.env.CASHFREE_ENV === "PRODUCTION") {
+      return false;
+    }
     return (
       process.env.CASHFREE_MOCK_MODE === "true" ||
       !process.env.CASHFREE_APP_ID?.trim() ||

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { isLegacyRoutesEnabled } from "./env";
+import { logger } from "./logger";
 
 export class AppError extends Error {
   public readonly status: number;
@@ -40,7 +41,10 @@ export function jsonError(err: unknown): NextResponse {
     );
   }
   const message = err instanceof Error ? err.message : "Internal server error";
-  console.error("[API ERROR]", err);
+  logger.error("api_error", {
+    errorName: err instanceof Error ? err.name : "UnknownError",
+    message,
+  });
   return NextResponse.json(
     {
       error:

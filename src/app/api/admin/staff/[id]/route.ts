@@ -18,7 +18,6 @@ import {
 } from "@/db/schema";
 import { getCurrentAdmin } from "@/lib/admin-auth";
 import { staffPatchSchema } from "@/lib/validation";
-import { hashPassword } from "@/lib/crypto";
 import { writeAuditLog } from "@/lib/audit";
 import { getClientIp } from "@/lib/utils";
 import { AppError, assertSameOrigin, jsonError } from "@/lib/http";
@@ -46,14 +45,17 @@ export async function PATCH(
       throw new AppError("You cannot deactivate your own account.", 400, "SELF_LOCKOUT");
     }
 
+    if (body.newPassword) {
+      throw new AppError(
+        "Direct password updates are deprecated. Issue a single-use reset link via POST /api/admin/staff/[id]/reset-password.",
+        410,
+        "USE_RESET_TOKEN_ENDPOINT"
+      );
+    }
+
     const updates: Partial<typeof adminUsers.$inferInsert> = { updatedAt: new Date() };
     if (body.isActive !== undefined) updates.isActive = body.isActive;
     if (body.role !== undefined) updates.role = body.role;
-    if (body.newPassword) {
-      updates.passwordHash = hashPassword(body.newPassword);
-      updates.failedLoginAttempts = 0;
-      updates.lockedUntil = null;
-    }
 
     const [updated] = await db
       .update(adminUsers)
@@ -67,8 +69,8 @@ export async function PATCH(
         isActive: adminUsers.isActive,
       });
 
-    // Revoke active sessions immediately if deactivated or password reset
-    if (body.isActive === false || body.newPassword) {
+    // Revoke active sessions immediately if deactivated
+    if (body.isActive === false) {
       await db
         .update(sessions)
         .set({ revokedAt: new Date() })
@@ -85,7 +87,6 @@ export async function PATCH(
       afterJson: {
         isActive: body.isActive,
         role: body.role,
-        passwordReset: Boolean(body.newPassword),
       },
       ip: getClientIp(req),
     });

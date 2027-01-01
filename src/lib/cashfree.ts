@@ -187,6 +187,7 @@ export async function fetchCashfreeOrderPaymentStatus(orderId: string): Promise<
   paid: boolean;
   cfPaymentId?: string;
   paidAmountPaise?: number;
+  currency?: string;
   mock: boolean;
 }> {
   if (env.isCashfreeMock || orderId.startsWith("cf_mock_")) {
@@ -212,6 +213,7 @@ export async function fetchCashfreeOrderPaymentStatus(orderId: string): Promise<
     cf_payment_id?: string | number;
     payment_status?: string;
     payment_amount?: number;
+    payment_currency?: string;
   }>;
   if (!Array.isArray(paymentsList)) {
     return { paid: false, mock: false };
@@ -226,6 +228,7 @@ export async function fetchCashfreeOrderPaymentStatus(orderId: string): Promise<
     paid: true,
     cfPaymentId: String(success.cf_payment_id),
     paidAmountPaise: Math.round(Number(success.payment_amount ?? 0) * 100),
+    currency: String(success.payment_currency ?? "").toUpperCase(),
     mock: false,
   };
 }
