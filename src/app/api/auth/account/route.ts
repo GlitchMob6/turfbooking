@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
+import { clearUserSessionCookie } from "@/lib/auth";
 import { jsonError } from "@/lib/http";
 import {
   deleteCustomerAccountSafely,
@@ -23,6 +24,10 @@ export async function DELETE(req: Request) {
         },
         { status: 409 }
       );
+    }
+
+    if (auth.authMode === "COOKIE") {
+      await clearUserSessionCookie();
     }
 
     return NextResponse.json({ deleted: true });

@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { AppDb } from "@/db";
 import {
   auditLogs,
@@ -57,7 +57,36 @@ export async function acknowledgeReceipt(
 }
 
 /**
+ * Lists disputes belonging to the customer's own booking (newest first).
+ * Never exposes internal owner/admin IDs or ledger adjustment amounts.
+ */
+export async function listBookingDisputesForCustomer(
+  db: AppDb,
+  params: { customerId: string; bookingId: string }
+) {
+  await assertCustomerOwnsBooking(db, params.customerId, params.bookingId);
+  return db
+    .select({
+      id: disputes.id,
+      bookingId: disputes.bookingId,
+      category: disputes.category,
+      description: disputes.description,
+      status: disputes.status,
+      resolutionNote: disputes.resolutionNote,
+      resolvedAt: disputes.resolvedAt,
+      createdAt: disputes.createdAt,
+      updatedAt: disputes.updatedAt,
+    })
+    .from(disputes)
+    .where(eq(disputes.bookingId, params.bookingId))
+    .orderBy(desc(disputes.createdAt))
+    .limit(20);
+}
+
+/**
  * Customer taps "Report a problem" on a digital receipt / completed booking.
+ * - Rejects ineligible pre-payment / failed bookings.
+ * - Rejects duplicate concurrent OPEN / UNDER_REVIEW disputes on the same booking.
  * - Creates a formal dispute case.
  * - Flags booking collectionStatus = DISPUTED & disputeStatus = OPEN.
  * - Writes an immutable audit_logs entry.
@@ -92,6 +121,35 @@ export async function openDispute(
       .where(eq(marketplaceBookings.id, params.bookingId))
       .for("update");
     if (!booking) throw new AppError("Booking not found.", 404, "NOT_FOUND");
+
+    if (
+      booking.status === "PENDING_PAYMENT" ||
+      booking.status === "PAYMENT_FAILED"
+    ) {
+      throw new AppError(
+        "Disputes cannot be opened before payment capture or booking submission.",
+        409,
+        "INVALID_STATE_TRANSITION"
+      );
+    }
+
+    const [existingOpen] = await tx
+      .select({ id: disputes.id })
+      .from(disputes)
+      .where(
+        and(
+          eq(disputes.bookingId, booking.id),
+          inArray(disputes.status, ["OPEN", "UNDER_REVIEW"])
+        )
+      )
+      .limit(1);
+    if (existingOpen) {
+      throw new AppError(
+        "An active dispute is already open for this booking.",
+        409,
+        "DISPUTE_ALREADY_OPEN"
+      );
+    }
 
     const [venue] = await tx
       .select({ id: venues.id, ownerId: venues.ownerId })

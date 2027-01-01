@@ -37,6 +37,7 @@ import {
 } from "./pricing";
 import { parseAndVerifyQrPayload } from "./qr";
 import {
+  addCalendarDays,
   computeHoursUntilStart,
   getDayOfWeekForDate,
   isWithinAdvanceBookingWindow,
@@ -227,20 +228,26 @@ export async function submitBookingRequest(
     throw new AppError("Venue is closed on the selected day.", 400, "VALIDATION_ERROR");
   }
 
+  // Check full-day holidays on businessDate, plus partial-day holidays on businessDate
+  // or next calendar date (for overnight schedules crossing midnight).
   const holidays = await db
     .select()
     .from(venueHolidays)
     .where(
       and(
         eq(venueHolidays.venueId, venue.id),
-        eq(venueHolidays.holidayDate, params.businessDate)
+        inArray(venueHolidays.holidayDate, [
+          params.businessDate,
+          addCalendarDays(params.businessDate, 1),
+        ])
       )
     );
   for (const h of holidays) {
-    if (h.isFullDay) {
+    if (h.isFullDay && h.holidayDate === params.businessDate) {
       throw new AppError(`Venue closed: ${h.reason}`, 409, "RESOURCE_CONFLICT");
     }
     if (
+      !h.isFullDay &&
       h.startAt &&
       h.endAt &&
       h.startAt.getTime() < params.endAt.getTime() &&

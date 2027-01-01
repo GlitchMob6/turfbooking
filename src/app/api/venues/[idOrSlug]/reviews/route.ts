@@ -13,8 +13,14 @@ export async function GET(
     const { idOrSlug } = await ctx.params;
     const db = await getDb();
     const venue = await findActiveVenueByIdOrSlug(db, idOrSlug);
+    // Project strictly public fields — never expose customerId or bookingId.
     const items = await db
-      .select()
+      .select({
+        id: reviews.id,
+        rating: reviews.rating,
+        comment: reviews.comment,
+        createdAt: reviews.createdAt,
+      })
       .from(reviews)
       .where(eq(reviews.venueId, venue.id))
       .orderBy(desc(reviews.createdAt))

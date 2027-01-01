@@ -17,7 +17,11 @@ import {
   users,
   webhookEvents,
 } from "@/db/schema";
-import { buildDeterministicRefundId } from "@/lib/cashfree";
+import {
+  buildDeterministicRefundId,
+  createCashfreeOrder,
+  resolveCashfreeOrderExpiryIso,
+} from "@/lib/cashfree";
 import { createPendingBookingWithAllocations } from "@/lib/marketplace/allocation";
 import { dispatchNotificationToSubject } from "@/lib/marketplace/notifications";
 import {
@@ -373,5 +377,73 @@ describe("Phase 7 & 8 — Cashfree PG 2023-08-01 webhooks, refunds & notificatio
       .where(eq(notificationLogs.dedupeKey, "ATTENDANCE_REMINDER_30M:test-booking-1"));
     expect(rows).toHaveLength(1);
     expect(rows[0]!.status).toBe("SENT");
+  });
+
+  it("validates Cashfree PG 2023-08-01 order_expiry_time bounds and sends ISO value only when safe", async () => {
+    const now = new Date("2027-01-15T10:00:00.000Z");
+    const in10Min = new Date(now.getTime() + 10 * 60_000);
+    const in4Min = new Date(now.getTime() + 4 * 60_000);
+    const in31Days = new Date(now.getTime() + 31 * 24 * 60 * 60_000);
+
+    expect(resolveCashfreeOrderExpiryIso(in10Min, now)).toBe(
+      in10Min.toISOString()
+    );
+    expect(resolveCashfreeOrderExpiryIso(in4Min, now)).toBeUndefined();
+    expect(resolveCashfreeOrderExpiryIso(in31Days, now)).toBeUndefined();
+    expect(resolveCashfreeOrderExpiryIso("not-a-date", now)).toBeUndefined();
+    expect(resolveCashfreeOrderExpiryIso(null, now)).toBeUndefined();
+
+    // Verify createCashfreeOrder payload includes order_expiry_time when >=5m ahead
+    // and omits it when <5m ahead (non-mock mode with stubbed fetch).
+    const origFetch = globalThis.fetch;
+    const origAppId = process.env.CASHFREE_APP_ID;
+    const origSecret = process.env.CASHFREE_SECRET_KEY;
+    const origMock = process.env.CASHFREE_MOCK_MODE;
+    const sentBodies: Array<Record<string, unknown>> = [];
+
+    process.env.CASHFREE_APP_ID = "test_app_id";
+    process.env.CASHFREE_SECRET_KEY = "test_secret_key";
+    process.env.CASHFREE_MOCK_MODE = "false";
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      sentBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+      return new Response(
+        JSON.stringify({
+          cf_order_id: 12345,
+          order_id: "BYP-TEST-FEE",
+          payment_session_id: "session_test_123",
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    }) as typeof fetch;
+
+    try {
+      const validExpiry = new Date(Date.now() + 10 * 60_000);
+      await createCashfreeOrder({
+        orderId: "BYP-EXP-1-FEE",
+        amountPaise: 20000,
+        customerId: "cust_1",
+        customerPhone: "+919876543210",
+        orderExpiryTime: validExpiry,
+      });
+      expect(sentBodies[0]!.order_expiry_time).toBe(validExpiry.toISOString());
+
+      const tooSoonExpiry = new Date(Date.now() + 2 * 60_000);
+      await createCashfreeOrder({
+        orderId: "BYP-EXP-2-FEE",
+        amountPaise: 20000,
+        customerId: "cust_1",
+        customerPhone: "+919876543210",
+        orderExpiryTime: tooSoonExpiry,
+      });
+      expect(sentBodies[1]).not.toHaveProperty("order_expiry_time");
+    } finally {
+      globalThis.fetch = origFetch;
+      if (origAppId === undefined) delete process.env.CASHFREE_APP_ID;
+      else process.env.CASHFREE_APP_ID = origAppId;
+      if (origSecret === undefined) delete process.env.CASHFREE_SECRET_KEY;
+      else process.env.CASHFREE_SECRET_KEY = origSecret;
+      if (origMock === undefined) delete process.env.CASHFREE_MOCK_MODE;
+      else process.env.CASHFREE_MOCK_MODE = origMock;
+    }
   });
 });

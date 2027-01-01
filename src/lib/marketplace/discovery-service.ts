@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, lt, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, lt, or } from "drizzle-orm";
 import type { AppDb } from "@/db";
 import {
   marketplaceBookings,
@@ -9,6 +9,7 @@ import {
   resources,
   reviews,
   sports,
+  venueHolidays,
   venuePricingRules,
   venueSchedules,
   venues,
@@ -277,7 +278,8 @@ export async function searchPublicVenues(
 
 export async function getPublicVenueDetail(db: AppDb, idOrSlug: string) {
   const venue = await findActiveVenueByIdOrSlug(db, idOrSlug);
-  const [vResources, vPackages, vSchedules, vReviews] = await Promise.all([
+  const todayLocal = formatDateInTimezone(new Date(), venue.timezone);
+  const [vResources, vPackages, vSchedules, vReviews, vHolidays] = await Promise.all([
     db
       .select()
       .from(resources)
@@ -287,12 +289,36 @@ export async function getPublicVenueDetail(db: AppDb, idOrSlug: string) {
       .from(packages)
       .where(and(eq(packages.venueId, venue.id), eq(packages.isActive, true))),
     db.select().from(venueSchedules).where(eq(venueSchedules.venueId, venue.id)),
+    // Project only public fields — never expose customerId or bookingId.
     db
-      .select()
+      .select({
+        id: reviews.id,
+        rating: reviews.rating,
+        comment: reviews.comment,
+        createdAt: reviews.createdAt,
+      })
       .from(reviews)
       .where(eq(reviews.venueId, venue.id))
       .orderBy(desc(reviews.createdAt))
       .limit(10),
+    db
+      .select({
+        id: venueHolidays.id,
+        holidayDate: venueHolidays.holidayDate,
+        reason: venueHolidays.reason,
+        isFullDay: venueHolidays.isFullDay,
+        startAt: venueHolidays.startAt,
+        endAt: venueHolidays.endAt,
+      })
+      .from(venueHolidays)
+      .where(
+        and(
+          eq(venueHolidays.venueId, venue.id),
+          gte(venueHolidays.holidayDate, todayLocal)
+        )
+      )
+      .orderBy(asc(venueHolidays.holidayDate))
+      .limit(20),
   ]);
 
   const pkgIds = vPackages.map((p) => p.id);
@@ -347,6 +373,7 @@ export async function getPublicVenueDetail(db: AppDb, idOrSlug: string) {
         : pkgMaps.filter((m) => m.packageId === p.id).map((m) => m.resourceId),
     })),
     schedules: vSchedules,
+    holidays: vHolidays,
     recentReviews: vReviews,
   };
 }
@@ -386,7 +413,7 @@ export async function getVenueAvailability(
     venue.timezone
   );
 
-  const [vResources, vPackages, activeAllocs, vRules] = await Promise.all([
+  const [vResources, vPackages, activeAllocs, vRules, dayHolidays] = await Promise.all([
     db
       .select()
       .from(resources)
@@ -424,7 +451,38 @@ export async function getVenueAvailability(
           eq(venuePricingRules.isActive, true)
         )
       ),
+    db
+      .select({
+        holidayDate: venueHolidays.holidayDate,
+        reason: venueHolidays.reason,
+        isFullDay: venueHolidays.isFullDay,
+        startAt: venueHolidays.startAt,
+        endAt: venueHolidays.endAt,
+      })
+      .from(venueHolidays)
+      .where(
+        and(
+          eq(venueHolidays.venueId, venue.id),
+          inArray(venueHolidays.holidayDate, [
+            businessDate,
+            addCalendarDays(businessDate, 1),
+          ])
+        )
+      ),
   ]);
+
+  const fullDayHoliday =
+    dayHolidays.find((h) => h.holidayDate === businessDate && h.isFullDay) ??
+    null;
+  // Partial-day holidays may fall on businessDate or next calendar date (overnight slots)
+  const relevantPartialHolidays = dayHolidays.filter(
+    (h) =>
+      !h.isFullDay &&
+      h.startAt &&
+      h.endAt &&
+      h.startAt.getTime() < dayEnd.getTime() &&
+      h.endAt.getTime() > dayStart.getTime()
+  );
 
   const pkgIds = vPackages.map((p) => p.id);
   const pkgMaps =
@@ -481,7 +539,13 @@ export async function getVenueAvailability(
       : pkgMaps.filter((m) => m.packageId === p.id).map((m) => m.resourceId);
 
     const slotStatuses = slotsMeta.map((s) => {
-      if (sched.isClosed) return "BLOCKED" as const;
+      if (sched.isClosed || fullDayHoliday) return "BLOCKED" as const;
+      const partialHolidayHit = relevantPartialHolidays.some(
+        (h) =>
+          h.startAt!.getTime() < s.endMs &&
+          h.endAt!.getTime() > s.startMs
+      );
+      if (partialHolidayHit) return "BLOCKED" as const;
       if (s.isPast) return "PAST" as const;
       const hits = activeAllocs.filter(
         (a) =>
@@ -559,7 +623,17 @@ export async function getVenueAvailability(
     venueId: venue.id,
     venueTimezone: venue.timezone,
     businessDate,
-    isClosed: sched.isClosed,
+    isClosed: sched.isClosed || Boolean(fullDayHoliday),
+    holidayReason: fullDayHoliday?.reason ?? null,
+    holidays: [
+      ...(fullDayHoliday ? [fullDayHoliday] : []),
+      ...relevantPartialHolidays,
+    ].map((h) => ({
+      reason: h.reason,
+      isFullDay: h.isFullDay,
+      startAtIso: h.startAt ? h.startAt.toISOString() : null,
+      endAtIso: h.endAt ? h.endAt.toISOString() : null,
+    })),
     bookableDates,
     slotsMeta: slotsMeta.map(({ offsetMinutes, startAtIso, endAtIso, isPast }) => ({
       offsetMinutes,

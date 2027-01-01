@@ -7,6 +7,27 @@ import { markReservationFeeCaptured } from "@/lib/marketplace/booking-lifecycle"
 
 const CASHFREE_API_VERSION = "2023-08-01";
 const MAX_WEBHOOK_SKEW_SECONDS = 300; // ±5 minutes replay protection
+const MIN_CASHFREE_ORDER_EXPIRY_MS = 5 * 60_000; // Cashfree PG min: 5 min
+const MAX_CASHFREE_ORDER_EXPIRY_MS = 30 * 24 * 60 * 60_000; // Cashfree PG max: 30 days
+
+/**
+ * Validates and formats an optional order_expiry_time for Cashfree PG 2023-08-01.
+ * Returns an ISO 8601 UTC string only when the timestamp falls within [now+5m, now+30d];
+ * otherwise returns undefined so Cashfree does not reject order creation with HTTP 400.
+ */
+export function resolveCashfreeOrderExpiryIso(
+  expiry: Date | string | null | undefined,
+  now: Date = new Date()
+): string | undefined {
+  if (!expiry) return undefined;
+  const parsed = expiry instanceof Date ? expiry : new Date(expiry);
+  if (Number.isNaN(parsed.getTime())) return undefined;
+  const deltaMs = parsed.getTime() - now.getTime();
+  if (deltaMs < MIN_CASHFREE_ORDER_EXPIRY_MS || deltaMs > MAX_CASHFREE_ORDER_EXPIRY_MS) {
+    return undefined;
+  }
+  return parsed.toISOString();
+}
 
 function cashfreeBaseUrl(): string {
   return env.CASHFREE_ENV === "PRODUCTION"
@@ -35,6 +56,7 @@ export async function createCashfreeOrder(params: {
   customerPhone: string;
   customerName?: string;
   returnUrl?: string;
+  orderExpiryTime?: Date | string | null;
 }): Promise<CashfreeOrderResult> {
   if (env.isCashfreeMock) {
     return {
@@ -47,6 +69,7 @@ export async function createCashfreeOrder(params: {
   }
 
   const amountRupees = (params.amountPaise / 100).toFixed(2);
+  const orderExpiryIso = resolveCashfreeOrderExpiryIso(params.orderExpiryTime);
   const res = await fetch(`${cashfreeBaseUrl()}/orders`, {
     method: "POST",
     headers: {
@@ -64,6 +87,7 @@ export async function createCashfreeOrder(params: {
         customer_phone: params.customerPhone.replace(/^\+91/, ""),
         customer_name: params.customerName || "Player",
       },
+      ...(orderExpiryIso ? { order_expiry_time: orderExpiryIso } : {}),
       order_meta: params.returnUrl ? { return_url: params.returnUrl } : undefined,
     }),
   });
@@ -80,6 +104,74 @@ export async function createCashfreeOrder(params: {
   };
   if (!data.payment_session_id) {
     throw new Error("Cashfree response missing payment_session_id.");
+  }
+
+  return {
+    cfOrderId: String(data.cf_order_id ?? data.order_id ?? params.orderId),
+    paymentSessionId: data.payment_session_id,
+    amountPaise: params.amountPaise,
+    environment: env.CASHFREE_ENV,
+    mock: false,
+  };
+}
+
+/**
+ * Reuses an existing ACTIVE Cashfree order session when available, or safely
+ * creates a new one if the order does not yet exist (404). Never creates a
+ * duplicate order for a different amount/currency.
+ */
+export async function getOrCreateCashfreeOrder(params: {
+  orderId: string;
+  amountPaise: number;
+  customerId: string;
+  customerPhone: string;
+  customerName?: string;
+  returnUrl?: string;
+}): Promise<CashfreeOrderResult> {
+  if (env.isCashfreeMock) {
+    return createCashfreeOrder(params);
+  }
+
+  const res = await fetch(
+    `${cashfreeBaseUrl()}/orders/${encodeURIComponent(params.orderId)}`,
+    {
+      method: "GET",
+      headers: {
+        "x-api-version": CASHFREE_API_VERSION,
+        "x-client-id": env.CASHFREE_APP_ID,
+        "x-client-secret": env.CASHFREE_SECRET_KEY,
+      },
+    }
+  );
+
+  if (res.status === 404) {
+    return createCashfreeOrder(params);
+  }
+
+  if (!res.ok) {
+    const bodyText = await res.text();
+    throw new Error(`Cashfree order lookup failed: ${res.status} ${bodyText}`);
+  }
+
+  const data = (await res.json()) as {
+    cf_order_id?: string | number;
+    order_id?: string;
+    order_status?: string;
+    order_amount?: number;
+    order_currency?: string;
+    payment_session_id?: string;
+  };
+
+  if (data.order_status === "PAID") {
+    throw new Error("CASHFREE_ORDER_ALREADY_PAID");
+  }
+  const existingPaise = Math.round(Number(data.order_amount ?? 0) * 100);
+  const existingCurrency = String(data.order_currency ?? "").toUpperCase();
+  if (existingCurrency !== "INR" || existingPaise !== params.amountPaise) {
+    throw new Error("CASHFREE_ORDER_MISMATCH");
+  }
+  if (!data.payment_session_id || data.order_status !== "ACTIVE") {
+    throw new Error("CASHFREE_ORDER_NOT_RESUMABLE");
   }
 
   return {

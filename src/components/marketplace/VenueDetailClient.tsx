@@ -33,6 +33,22 @@ interface ReviewItem {
   createdAt: string | Date;
 }
 
+interface ScheduleItem {
+  dayOfWeek: number | null;
+  openMinuteOfDay: number;
+  totalOperatingMinutes: number;
+  isClosed: boolean;
+}
+
+interface HolidayItem {
+  id: string;
+  holidayDate: string;
+  reason: string;
+  isFullDay: boolean;
+  startAt: string | null;
+  endAt: string | null;
+}
+
 interface VenueDetailProps {
   venue: {
     id: string;
@@ -63,6 +79,8 @@ interface VenueDetailProps {
     };
   };
   packages: PackageItem[];
+  schedules?: ScheduleItem[];
+  holidays?: HolidayItem[];
   recentReviews: ReviewItem[];
   initialDate?: string;
   initialPkgId?: string;
@@ -72,6 +90,14 @@ interface VenueDetailProps {
 interface AvailabilityData {
   businessDate: string;
   venueTimezone: string;
+  isClosed?: boolean;
+  holidayReason?: string | null;
+  holidays?: Array<{
+    reason: string;
+    isFullDay: boolean;
+    startAtIso: string | null;
+    endAtIso: string | null;
+  }>;
   bookableDates: string[];
   slotsMeta: Array<{
     offsetMinutes: number;
@@ -159,11 +185,17 @@ const SLOT_STYLE: Record<string, { bg: string; label: string }> = {
 export function VenueDetailClient({
   venue,
   packages,
+  schedules = [],
+  holidays = [],
   recentReviews,
   initialDate,
   initialPkgId,
   initialSlotIso,
 }: VenueDetailProps) {
+  const [allReviews, setAllReviews] = useState<ReviewItem[]>(recentReviews);
+  const [loadingReviews, setLoadingReviews] = useState(false);
+  const [reviewsError, setReviewsError] = useState<string | null>(null);
+  const [reviewsExpanded, setReviewsExpanded] = useState(false);
   const resolvedInitialPkgId =
     initialPkgId && packages.some((p) => p.id === initialPkgId)
       ? initialPkgId
@@ -424,6 +456,71 @@ export function VenueDetailClient({
     router.push(`/checkout?${params.toString()}`);
   }
 
+  function formatMinuteOfDay(totalMinutes: number): string {
+    const normalized = ((totalMinutes % 1440) + 1440) % 1440;
+    const h = Math.floor(normalized / 60);
+    const m = normalized % 60;
+    const suffix = h >= 12 ? "pm" : "am";
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return `${h12}:${String(m).padStart(2, "0")}${suffix}`;
+  }
+
+  const defaultSchedule =
+    schedules.find((s) => s.dayOfWeek === null) ?? schedules[0] ?? null;
+
+  const sortedCancelTiers =
+    venue.policies.cancelPolicy.length > 0
+      ? [...venue.policies.cancelPolicy].sort(
+          (a, b) => b.minHoursBefore - a.minHoursBefore
+        )
+      : [
+          { minHoursBefore: 24, refundPercent: 100 },
+          { minHoursBefore: 4, refundPercent: 50 },
+          { minHoursBefore: 0, refundPercent: 0 },
+        ];
+
+  const cancelTierSummary = sortedCancelTiers
+    .map((t, idx) => {
+      if (t.minHoursBefore > 0) return `${t.minHoursBefore}h+: ${t.refundPercent}%`;
+      const prev = sortedCancelTiers[idx - 1];
+      return prev && prev.minHoursBefore > 0
+        ? `Under ${prev.minHoursBefore}h: ${t.refundPercent}%`
+        : `Default: ${t.refundPercent}%`;
+    })
+    .join(" · ");
+
+  async function loadAllReviews() {
+    setLoadingReviews(true);
+    setReviewsError(null);
+    try {
+      const res = await fetch(
+        `/api/venues/${encodeURIComponent(venue.slug)}/reviews`
+      );
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => null);
+        throw new Error(
+          (errBody as { error?: string } | null)?.error ||
+            "Could not load all reviews. Please try again."
+        );
+      }
+      const data = (await res.json()) as { items?: ReviewItem[] };
+      setAllReviews(data.items ?? recentReviews);
+      setReviewsExpanded(true);
+    } catch (err) {
+      setReviewsError(
+        err instanceof Error ? err.message : "Could not load all reviews."
+      );
+    } finally {
+      setLoadingReviews(false);
+    }
+  }
+
+  const FEE_MODE_COPY: Record<string, string> = {
+    NONE: "Pay the full amount at the ground (no online advance required).",
+    OPTIONAL: "Optional online advance deducted from your final bill.",
+    MANDATORY: "Online advance required to hold the slot, deducted from your final bill.",
+  };
+
   return (
     <main className="mx-auto max-w-6xl px-4 pb-36 pt-6 sm:px-6 lg:px-8">
       <Link
@@ -630,6 +727,32 @@ export function VenueDetailClient({
               })}
             </div>
 
+            {avail.isClosed && (
+              <div
+                role="status"
+                className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900"
+              >
+                Closed on {formatDateChip(avail.businessDate)}
+                {avail.holidayReason ? `: ${avail.holidayReason}` : "."} Please pick another date.
+              </div>
+            )}
+
+            {!avail.isClosed && avail.holidays && avail.holidays.length > 0 && (
+              <div
+                role="status"
+                className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900"
+              >
+                Partial closures today:{" "}
+                {avail.holidays
+                  .map((h) =>
+                    h.startAtIso && h.endAtIso
+                      ? `${formatSlotBlockLabel(h.startAtIso, h.endAtIso, venue.timezone)} (${h.reason})`
+                      : h.reason
+                  )
+                  .join(" · ")}
+              </div>
+            )}
+
             <div className="mt-4 grid grid-cols-4 gap-2 sm:grid-cols-5 md:grid-cols-10">
               {avail.slotsMeta.map((s, idx) => {
                 const rawStatus = pkgAvail?.slotStatuses[idx] ?? "AVAILABLE";
@@ -682,32 +805,94 @@ export function VenueDetailClient({
         )}
       </section>
 
-      {/* Quiet Booking Notes */}
+      {/* Venue Policies, Hours, Amenities & Upcoming Closures */}
       <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
         <h2 className="font-display text-sm font-bold text-[#0F172A]">
-          Good to know
+          Policies, Hours &amp; Amenities
         </h2>
-        <div className="mt-2 grid gap-3 text-xs text-slate-600 sm:grid-cols-2">
+        <div className="mt-3 grid gap-3 text-xs text-slate-600 sm:grid-cols-2">
           <p>
             <span className="font-semibold text-[#0F172A]">Confirmation:</span>{" "}
-            Every request is confirmed personally by the turf manager (usually within{" "}
-            {venue.policies.approvalDeadlineMinutes} min). Full refund if unavailable.
+            Every request requires manual venue approval (default deadline{" "}
+            {venue.policies.approvalDeadlineMinutes} min). Full 100% refund if declined or expired.
           </p>
           <p>
             <span className="font-semibold text-[#0F172A]">Cancellations:</span>{" "}
-            Before approval: 100% · 24h+: 100% · 4–24h: 50% · Under 4h: 0%.
+            Before approval: 100% · {cancelTierSummary}.
           </p>
+          <p>
+            <span className="font-semibold text-[#0F172A]">Reservation Fee:</span>{" "}
+            {FEE_MODE_COPY[venue.policies.reservationFeeMode] ?? FEE_MODE_COPY.NONE}
+          </p>
+          <p>
+            <span className="font-semibold text-[#0F172A]">Attendance &amp; Check-In:</span>{" "}
+            Reminders at 30m and 10m before start; auto-cancel at 5m if unconfirmed (skipped for bookings made &lt;60m ahead). Check-in opens 30m before start with {venue.policies.lateArrivalGraceMinutes}m late grace.
+          </p>
+          {defaultSchedule && (
+            <p>
+              <span className="font-semibold text-[#0F172A]">Operating Hours ({venue.timezone}):</span>{" "}
+              {defaultSchedule.isClosed
+                ? "Closed by default"
+                : `${formatMinuteOfDay(defaultSchedule.openMinuteOfDay)} to ${formatMinuteOfDay(defaultSchedule.openMinuteOfDay + defaultSchedule.totalOperatingMinutes)}`}
+              {" · "}Book up to {venue.policies.advanceBookingDays} days ahead.
+            </p>
+          )}
+          {holidays.length > 0 && (
+            <p>
+              <span className="font-semibold text-[#0F172A]">Upcoming Closures:</span>{" "}
+              {holidays
+                .slice(0, 4)
+                .map((h) =>
+                  h.isFullDay || !h.startAt || !h.endAt
+                    ? `${formatDateChip(h.holidayDate)} (All day · ${h.reason})`
+                    : `${formatDateChip(h.holidayDate)} (${formatSlotBlockLabel(h.startAt, h.endAt, venue.timezone)} · ${h.reason})`
+                )
+                .join(" · ")}
+            </p>
+          )}
         </div>
+        {venue.amenities.length > 0 && (
+          <div className="mt-4 flex flex-wrap gap-1.5 border-t border-slate-100 pt-3">
+            {venue.amenities.map((am) => (
+              <span
+                key={am}
+                className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+              >
+                {am}
+              </span>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Verified Reviews */}
-      {recentReviews.length > 0 && (
+      {allReviews.length > 0 && (
         <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
-          <h2 className="font-display text-lg font-extrabold text-[#0F172A]">
-            Player reviews ({venue.ratingCount})
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-extrabold text-[#0F172A]">
+              Player reviews ({venue.ratingCount})
+            </h2>
+            {!reviewsExpanded && venue.ratingCount > allReviews.length && (
+              <button
+                type="button"
+                disabled={loadingReviews}
+                onClick={() => void loadAllReviews()}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#0F172A] hover:bg-slate-50 disabled:opacity-50"
+              >
+                {loadingReviews ? "Loading…" : "View all reviews"}
+              </button>
+            )}
+          </div>
+          {reviewsError && (
+            <p
+              role="alert"
+              className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
+            >
+              {reviewsError}
+            </p>
+          )}
           <div className="mt-3 space-y-3">
-            {recentReviews.map((r) => (
+            {allReviews.map((r) => (
               <div
                 key={r.id}
                 className="rounded-xl border border-slate-100 bg-slate-50 p-3.5"

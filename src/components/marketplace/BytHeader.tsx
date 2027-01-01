@@ -156,6 +156,15 @@ export function BytHeader() {
                         <CalendarCheck className="h-4 w-4 text-slate-500" />
                         My Bookings
                       </Link>
+                      <Link
+                        href="/account"
+                        role="menuitem"
+                        onClick={() => setMenuOpen(false)}
+                        className="flex items-center gap-2.5 px-3.5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-[#0F172A]"
+                      >
+                        <UserCircle2 className="h-4 w-4 text-slate-500" />
+                        Account &amp; Profile
+                      </Link>
                       {user.needsPhone && (
                         <button
                           type="button"

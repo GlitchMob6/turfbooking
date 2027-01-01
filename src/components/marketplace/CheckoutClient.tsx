@@ -76,6 +76,7 @@ export function CheckoutClient() {
   const router = useRouter();
   const params = useSearchParams();
 
+  const resumeBookingId = params.get("bookingId") ?? "";
   const venueId = params.get("venueId") ?? "";
   const venueSlug = params.get("venueSlug") ?? "";
   const venueName = params.get("venueName") ?? "Cricket Venue";
@@ -94,8 +95,17 @@ export function CheckoutClient() {
   const [loginStep, setLoginStep] = useState<"PHONE" | "LINK_PHONE">("PHONE");
 
   const [quote, setQuote] = useState<QuoteData | null>(null);
-  const missingParams =
-    !venueId || !packageId || !businessDate || !startAt || !endAt;
+  const [resumedHoldExpired, setResumedHoldExpired] = useState(false);
+  const [resumedVenueSlug, setResumedVenueSlug] = useState(venueSlug);
+  const [resumedVenueName, setResumedVenueName] = useState(venueName);
+  const [resumedPackageName, setResumedPackageName] = useState(packageName);
+  const [resumedDate, setResumedDate] = useState(businessDate);
+  const [resumedStartAt, setResumedStartAt] = useState(startAt);
+  const [resumedEndAt, setResumedEndAt] = useState(endAt);
+  const [resumedTz, setResumedTz] = useState(tz);
+  const missingParams = resumeBookingId
+    ? false
+    : !venueId || !packageId || !businessDate || !startAt || !endAt;
   const [loading, setLoading] = useState(!missingParams);
   const [payFee, setPayFee] = useState(initialPayFee);
   const [notes, setNotes] = useState(initialNotes);
@@ -116,6 +126,78 @@ export function CheckoutClient() {
         setLoading(true);
         setError(null);
         try {
+          if (resumeBookingId) {
+            const [meRes, bRes] = await Promise.all([
+              fetch("/api/auth/me", { cache: "no-store" }),
+              fetch(`/api/marketplace/bookings/${encodeURIComponent(resumeBookingId)}`, {
+                cache: "no-store",
+              }),
+            ]);
+            if (!active) return;
+            if (meRes.ok) {
+              const meData = await meRes.json();
+              setUser((meData.user as ClientUser | null) ?? null);
+            }
+            const bData = await bRes.json();
+            if (!active) return;
+            if (!bRes.ok) {
+              throw new Error(bData.error || "Could not load booking to resume.");
+            }
+            const b = bData.booking as CreatedBooking & {
+              venueName?: string;
+              venueSlug?: string;
+              venueTimezone?: string;
+              packageName?: string;
+              businessDate: string;
+              startAt: string;
+              endAt: string;
+              durationMinutes: number;
+              totalPaise: number;
+              subtotalPaise?: number;
+              discountPaise?: number;
+              reservationFeeStatus?: string;
+            };
+            setPendingBooking(b);
+            setResumedVenueSlug(b.venueSlug ?? venueSlug);
+            setResumedVenueName(b.venueName ?? venueName);
+            setResumedPackageName(b.packageName ?? packageName);
+            setResumedDate(b.businessDate);
+            setResumedStartAt(b.startAt);
+            setResumedEndAt(b.endAt);
+            setResumedTz(b.venueTimezone ?? tz);
+            if (b.status !== "PENDING_PAYMENT") {
+              setResumedHoldExpired(true);
+              throw new Error(
+                b.reservationFeeStatus === "PAID"
+                  ? "This booking's reservation fee is already paid."
+                  : `This booking cannot be resumed (status: ${b.status}).`
+              );
+            }
+            if (
+              b.checkoutExpiresAt &&
+              new Date(b.checkoutExpiresAt).getTime() <= Date.now()
+            ) {
+              setResumedHoldExpired(true);
+              throw new Error(
+                "Your payment hold has expired. Please select another slot."
+              );
+            }
+            setQuote({
+              durationMinutes: b.durationMinutes,
+              subtotalPaise: b.subtotalPaise ?? b.totalPaise,
+              discountPaise: b.discountPaise ?? 0,
+              totalPaise: b.totalPaise,
+              reservationFeeMode: "MANDATORY",
+              suggestedReservationFeePaise: b.reservationFeePaise,
+              remainingPayableIfFeePaidPaise: Math.max(
+                0,
+                b.totalPaise - b.reservationFeePaise
+              ),
+            });
+            setPayFee(true);
+            return;
+          }
+
           const [meRes, qRes] = await Promise.all([
             fetch("/api/auth/me", { cache: "no-store" }),
             fetch("/api/marketplace/quote", {
@@ -157,7 +239,7 @@ export function CheckoutClient() {
       active = false;
       clearTimeout(t);
     };
-  }, [missingParams, venueId, packageId, businessDate, startAt, endAt]);
+  }, [missingParams, resumeBookingId, venueSlug, venueName, packageName, tz, venueId, packageId, businessDate, startAt, endAt]);
 
   async function launchCashfree(booking: CreatedBooking, payment: PaymentSession) {
     setPendingBooking(booking);
@@ -233,6 +315,35 @@ export function CheckoutClient() {
 
     if (pendingBooking && paymentSession) {
       await launchCashfree(pendingBooking, paymentSession);
+      return;
+    }
+
+    // Resume payment for an existing PENDING_PAYMENT booking — NEVER create a duplicate booking.
+    if (resumeBookingId) {
+      setSubmitting(true);
+      setError(null);
+      setStatusMessage(null);
+      try {
+        const res = await fetch(
+          `/api/marketplace/bookings/${encodeURIComponent(resumeBookingId)}/resume-payment`,
+          { method: "POST" }
+        );
+        const data = await res.json();
+        if (!res.ok) {
+          if (data.code === "HOLD_EXPIRED" || data.code === "ORDER_NOT_RESUMABLE") {
+            setResumedHoldExpired(true);
+          }
+          throw new Error(data.error || "Could not resume payment.");
+        }
+        await launchCashfree(
+          data.booking as CreatedBooking,
+          data.payment as PaymentSession
+        );
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Could not resume payment.");
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
 
@@ -346,7 +457,7 @@ export function CheckoutClient() {
       />
 
       <Link
-        href={venueSlug ? `/venues/${venueSlug}` : "/"}
+        href={resumedVenueSlug ? `/venues/${resumedVenueSlug}` : "/"}
         className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-[#0F172A]"
       >
         <ArrowLeft className="h-4 w-4" /> Back to venue
@@ -389,17 +500,17 @@ export function CheckoutClient() {
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5">
             <h2 className="font-display text-lg font-extrabold text-[#0F172A]">
-              {venueName}
+              {resumedVenueName}
             </h2>
-            <p className="text-xs font-medium text-slate-500">{packageName}</p>
+            <p className="text-xs font-medium text-slate-500">{resumedPackageName}</p>
             <div className="mt-3 flex flex-wrap gap-4 text-sm text-slate-700">
               <span className="inline-flex items-center gap-1.5 font-medium">
                 <Calendar className="h-4 w-4 text-[#4D7C0F]" />
-                {businessDate}
+                {resumedDate}
               </span>
               <span className="inline-flex items-center gap-1.5 font-medium tabular-nums">
                 <Clock className="h-4 w-4 text-[#4D7C0F]" />
-                {formatClock12(startAt, tz)} to {formatClock12(endAt, tz)}
+                {formatClock12(resumedStartAt, resumedTz)} to {formatClock12(resumedEndAt, resumedTz)}
               </span>
             </div>
           </section>
@@ -472,7 +583,7 @@ export function CheckoutClient() {
 
           <button
             type="button"
-            disabled={submitting || cashfreeBusy}
+            disabled={submitting || cashfreeBusy || resumedHoldExpired}
             onClick={() => void handleSubmit()}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#A3E635] px-5 py-3.5 text-sm font-extrabold text-[#0F172A] transition hover:bg-[#84CC16] disabled:opacity-60"
           >
@@ -481,11 +592,13 @@ export function CheckoutClient() {
             ) : effectiveFee > 0 ? (
               <CreditCard className="h-4 w-4" />
             ) : null}
-            {effectiveFee > 0
-              ? pendingBooking
-                ? `Retry Cashfree Payment (${formatInr(effectiveFee)})`
-                : `Proceed to Payment (${formatInr(effectiveFee)})`
-              : "Confirm & Submit Booking Request"}
+            {resumedHoldExpired
+              ? "Hold Expired — Pick Another Slot"
+              : effectiveFee > 0
+                ? pendingBooking
+                  ? `Retry Cashfree Payment (${formatInr(effectiveFee)})`
+                  : `Proceed to Payment (${formatInr(effectiveFee)})`
+                : "Confirm & Submit Booking Request"}
           </button>
         </div>
       )}

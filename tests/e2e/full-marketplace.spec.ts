@@ -73,6 +73,18 @@ test.describe("BookYourPlay 4-portal E2E verification", () => {
     await expect(page.locator("#confirm-password")).toBeVisible();
   });
 
+  test("Customer /bookings and /account pages render cleanly when signed out", async ({
+    page,
+  }) => {
+    await page.goto("/bookings");
+    await expect(page.getByRole("heading", { name: "My Bookings" })).toBeVisible();
+    await expect(page.getByText("Sign in to view your bookings")).toBeVisible();
+
+    await page.goto("/account");
+    await expect(page.getByRole("heading", { name: "Account & Profile" })).toBeVisible();
+    await expect(page.getByText("Sign in to manage your account")).toBeVisible();
+  });
+
   test("Full authenticated 4-portal marketplace lifecycle (Admin -> Owner -> Customer -> Staff -> Finance)", async ({
     page,
     browser,

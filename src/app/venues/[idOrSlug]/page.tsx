@@ -27,6 +27,20 @@ export default async function VenueDetailPage(ctx: {
       <VenueDetailClient
         venue={detail.venue}
         packages={detail.packages}
+        schedules={detail.schedules.map((s) => ({
+          dayOfWeek: s.dayOfWeek,
+          openMinuteOfDay: s.openMinuteOfDay,
+          totalOperatingMinutes: s.totalOperatingMinutes,
+          isClosed: s.isClosed,
+        }))}
+        holidays={detail.holidays.map((h) => ({
+          id: h.id,
+          holidayDate: h.holidayDate,
+          reason: h.reason,
+          isFullDay: h.isFullDay,
+          startAt: h.startAt ? h.startAt.toISOString() : null,
+          endAt: h.endAt ? h.endAt.toISOString() : null,
+        }))}
         recentReviews={detail.recentReviews}
         initialDate={query.date}
         initialPkgId={query.pkg}
