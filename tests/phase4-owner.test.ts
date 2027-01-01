@@ -535,7 +535,7 @@ describe("Phase 4 Batch 2 — Owner Backend APIs", () => {
     );
     expect(cross.status).toBe(403);
 
-    // Manager gets bookings KPIs but NOT owner commissionBalance
+    // Manager gets bookings KPIs but NOT revenue (without finance.view) or owner commissionBalance
     mockState.admin = mgrSchedules;
     const mgrRes = await dashboardGet(
       new Request(`https://bookyourplay.test/api/owner/dashboard?venueId=${venue1Id}`, {
@@ -543,7 +543,10 @@ describe("Phase 4 Batch 2 — Owner Backend APIs", () => {
       })
     );
     expect(mgrRes.status).toBe(200);
-    expect((await mgrRes.json()).commissionBalance).toBeNull();
+    const mgrData = await mgrRes.json();
+    expect(mgrData.bookings.totalCount).toBe(3);
+    expect(mgrData.revenue).toBeNull();
+    expect(mgrData.commissionBalance).toBeNull();
 
     // Staff without venueId blocked
     mockState.admin = staff;
@@ -1566,5 +1569,218 @@ describe("Phase 4 Batch 2 — Owner Backend APIs", () => {
     // Re-activating resource restores non-whole-venue package in discovery
     const restoredDetail = await getPublicVenueDetail(db, "p4b2-v1");
     expect(restoredDetail.packages.map((p) => p.id)).toContain(pkg1Id);
+  });
+
+  it("Phase 4 E2E remediation: enforces explicit finance.view for MANAGER on venue-scoped, multi-venue, and zero-venue dashboard requests", async () => {
+    const { db } = await getDbRuntime();
+
+    // 1. MANAGER with ["bookings.view", "schedules.manage"] -> revenue hidden on both scoped & unscoped requests; non-financial KPIs preserved
+    mockState.admin = mgrSchedules;
+    for (const url of [
+      `https://bookyourplay.test/api/owner/dashboard?venueId=${venue1Id}`,
+      "https://bookyourplay.test/api/owner/dashboard",
+    ]) {
+      const res = await dashboardGet(new Request(url, { headers: SAME_ORIGIN }));
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.bookings.totalCount).toBeGreaterThan(0);
+      expect(data.venues.length).toBeGreaterThan(0);
+      expect(typeof data.disputes.openCount).toBe("number");
+      expect(data.revenue).toBeNull();
+      expect(data.commissionBalance).toBeNull();
+    }
+
+    // Cross-venue request stays blocked (403)
+    const crossMgr = await dashboardGet(
+      new Request(`https://bookyourplay.test/api/owner/dashboard?venueId=${venue2Id}`, {
+        headers: SAME_ORIGIN,
+      })
+    );
+    expect(crossMgr.status).toBe(403);
+
+    // 2. Inactive finance.view assignment on venue1 must NOT unlock revenue
+    const [inactiveGrant] = await db
+      .insert(roleAssignments)
+      .values({
+        adminUserId: mgrSchedules.id,
+        ownerId: owner1Id,
+        venueId: venue1Id,
+        role: "MANAGER",
+        permissions: ["bookings.view", "finance.view"],
+        isActive: false,
+        assignedByAdminId: sa.id,
+      })
+      .returning();
+
+    let extraV2AssignmentId: string | null = null;
+    try {
+      const inactiveRes = await dashboardGet(
+        new Request(`https://bookyourplay.test/api/owner/dashboard?venueId=${venue1Id}`, {
+          headers: SAME_ORIGIN,
+        })
+      );
+      expect(inactiveRes.status).toBe(200);
+      expect((await inactiveRes.json()).revenue).toBeNull();
+
+      // 3. Grant active finance.view on venue1 only -> revenue visible on both scoped & single-venue unscoped requests
+      await db
+        .update(roleAssignments)
+        .set({ permissions: ["bookings.view", "schedules.manage", "finance.view"] })
+        .where(
+          and(
+            eq(roleAssignments.adminUserId, mgrSchedules.id),
+            eq(roleAssignments.venueId, venue1Id),
+            eq(roleAssignments.isActive, true)
+          )
+        );
+
+      for (const url of [
+        `https://bookyourplay.test/api/owner/dashboard?venueId=${venue1Id}`,
+        "https://bookyourplay.test/api/owner/dashboard",
+      ]) {
+        const finRes = await dashboardGet(new Request(url, { headers: SAME_ORIGIN }));
+        expect(finRes.status).toBe(200);
+        const finData = await finRes.json();
+        expect(finData.bookings.totalCount).toBeGreaterThan(0);
+        expect(finData.revenue).not.toBeNull();
+        expect(finData.revenue.grossBookingValuePaise).toBeGreaterThan(0);
+        expect(finData.commissionBalance).toBeNull();
+      }
+
+      // 4. Add venue2 WITHOUT finance.view -> mixed multi-venue aggregate MUST fail closed (revenue: null)
+      const [v2Assign] = await db
+        .insert(roleAssignments)
+        .values({
+          adminUserId: mgrSchedules.id,
+          ownerId: owner2Id,
+          venueId: venue2Id,
+          role: "MANAGER",
+          permissions: ["bookings.view", "schedules.manage"],
+          isActive: true,
+          assignedByAdminId: sa.id,
+        })
+        .returning();
+      extraV2AssignmentId = v2Assign!.id;
+
+      const v1OnlyRes = await dashboardGet(
+        new Request(`https://bookyourplay.test/api/owner/dashboard?venueId=${venue1Id}`, {
+          headers: SAME_ORIGIN,
+        })
+      );
+      expect(v1OnlyRes.status).toBe(200);
+      expect((await v1OnlyRes.json()).revenue).not.toBeNull();
+
+      const v2OnlyRes = await dashboardGet(
+        new Request(`https://bookyourplay.test/api/owner/dashboard?venueId=${venue2Id}`, {
+          headers: SAME_ORIGIN,
+        })
+      );
+      expect(v2OnlyRes.status).toBe(200);
+      const v2Data = await v2OnlyRes.json();
+      expect(v2Data.revenue).toBeNull();
+      expect(v2Data.commissionBalance).toBeNull();
+
+      const mixedAggRes = await dashboardGet(
+        new Request("https://bookyourplay.test/api/owner/dashboard", {
+          headers: SAME_ORIGIN,
+        })
+      );
+      expect(mixedAggRes.status).toBe(200);
+      const mixedAggData = await mixedAggRes.json();
+      expect(mixedAggData.scopeVenueIds).toContain(venue1Id);
+      expect(mixedAggData.scopeVenueIds).toContain(venue2Id);
+      expect(mixedAggData.revenue).toBeNull();
+      expect(mixedAggData.commissionBalance).toBeNull();
+
+      // 5. Grant finance.view on venue2 as well -> aggregate revenue is now permitted
+      await db
+        .update(roleAssignments)
+        .set({ permissions: ["bookings.view", "finance.view"] })
+        .where(eq(roleAssignments.id, extraV2AssignmentId));
+
+      const fullAggRes = await dashboardGet(
+        new Request("https://bookyourplay.test/api/owner/dashboard", {
+          headers: SAME_ORIGIN,
+        })
+      );
+      expect(fullAggRes.status).toBe(200);
+      const fullAggData = await fullAggRes.json();
+      expect(fullAggData.revenue).not.toBeNull();
+      expect(fullAggData.commissionBalance).toBeNull();
+    } finally {
+      if (extraV2AssignmentId) {
+        await db
+          .delete(roleAssignments)
+          .where(eq(roleAssignments.id, extraV2AssignmentId));
+      }
+      if (inactiveGrant) {
+        await db.delete(roleAssignments).where(eq(roleAssignments.id, inactiveGrant.id));
+      }
+      await db
+        .update(roleAssignments)
+        .set({ permissions: ["bookings.view", "schedules.manage"] })
+        .where(
+          and(
+            eq(roleAssignments.adminUserId, mgrSchedules.id),
+            eq(roleAssignments.venueId, venue1Id),
+            eq(roleAssignments.isActive, true)
+          )
+        );
+    }
+
+    // 6. MANAGER with zero active venue assignments receives revenue: null
+    const [unassignedMgr] = await db
+      .insert(adminUsers)
+      .values({
+        email: "p4b2.mgr.none@byp.test",
+        name: "Unassigned Mgr",
+        role: "MANAGER",
+        passwordHash: "scrypt:test:hash",
+      })
+      .returning();
+    try {
+      mockState.admin = {
+        id: unassignedMgr!.id,
+        email: unassignedMgr!.email,
+        name: unassignedMgr!.name,
+        role: "MANAGER",
+        sessionId: "p4b2-mgr-none",
+      };
+      const zeroRes = await dashboardGet(
+        new Request("https://bookyourplay.test/api/owner/dashboard", {
+          headers: SAME_ORIGIN,
+        })
+      );
+      expect(zeroRes.status).toBe(200);
+      const zeroData = await zeroRes.json();
+      expect(zeroData.venues).toEqual([]);
+      expect(zeroData.revenue).toBeNull();
+      expect(zeroData.commissionBalance).toBeNull();
+    } finally {
+      await db.delete(adminUsers).where(eq(adminUsers.id, unassignedMgr!.id));
+    }
+
+    // 7. Direct OWNER and SUPER_ADMIN behavior remains unchanged
+    mockState.admin = owner1;
+    const ownerRes = await dashboardGet(
+      new Request(`https://bookyourplay.test/api/owner/dashboard?venueId=${venue1Id}`, {
+        headers: SAME_ORIGIN,
+      })
+    );
+    expect(ownerRes.status).toBe(200);
+    const ownerData = await ownerRes.json();
+    expect(ownerData.revenue).not.toBeNull();
+    expect(ownerData.commissionBalance).not.toBeNull();
+
+    mockState.admin = sa;
+    const saRes = await dashboardGet(
+      new Request(`https://bookyourplay.test/api/owner/dashboard?venueId=${venue1Id}`, {
+        headers: SAME_ORIGIN,
+      })
+    );
+    expect(saRes.status).toBe(200);
+    const saData = await saRes.json();
+    expect(saData.revenue).not.toBeNull();
+    expect(saData.commissionBalance).not.toBeNull();
   });
 });

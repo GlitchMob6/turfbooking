@@ -67,28 +67,27 @@ export async function GET(req: Request) {
     const now = new Date();
 
     let targetVenueIds: string[];
-    let canViewRevenue = true;
+    let canViewRevenue = actor.role === "OWNER" || actor.role === "SUPER_ADMIN";
     if (requestedVenueId) {
       await assertVenuePermission(db, actor, requestedVenueId, "bookings.view");
       targetVenueIds = [requestedVenueId];
-      if (actor.role === "STAFF") {
-        // STAFF never receive venue revenue KPIs merely via bookings.view; require explicit finance.view grant.
-        const [assignment] = await db
+      if (actor.role === "STAFF" || actor.role === "MANAGER") {
+        // STAFF and MANAGER never receive venue revenue KPIs merely via bookings.view; require explicit finance.view grant.
+        const assignments = await db
           .select({ permissions: roleAssignments.permissions })
           .from(roleAssignments)
           .where(
             and(
               eq(roleAssignments.adminUserId, actor.id),
               eq(roleAssignments.venueId, requestedVenueId),
-              eq(roleAssignments.role, "STAFF"),
+              eq(roleAssignments.role, actor.role),
               eq(roleAssignments.isActive, true)
             )
-          )
-          .limit(1);
-        const perms = Array.isArray(assignment?.permissions)
-          ? assignment.permissions
-          : [];
-        canViewRevenue = perms.includes("finance.view");
+          );
+        canViewRevenue = assignments.some(
+          (a) =>
+            Array.isArray(a.permissions) && a.permissions.includes("finance.view")
+        );
       }
     } else {
       if (actor.role === "STAFF") {
@@ -98,7 +97,39 @@ export async function GET(req: Request) {
           "PERMISSION_DENIED"
         );
       }
-      targetVenueIds = await getAssignedVenueIds(db, actor);
+      targetVenueIds = Array.from(new Set(await getAssignedVenueIds(db, actor)));
+      if (actor.role === "MANAGER") {
+        if (targetVenueIds.length === 0) {
+          canViewRevenue = false;
+        } else {
+          // For multi-venue Manager overview, expose aggregate revenue only when every scoped venue has active finance.view.
+          const assignments = await db
+            .select({
+              venueId: roleAssignments.venueId,
+              permissions: roleAssignments.permissions,
+            })
+            .from(roleAssignments)
+            .where(
+              and(
+                eq(roleAssignments.adminUserId, actor.id),
+                eq(roleAssignments.role, "MANAGER"),
+                eq(roleAssignments.isActive, true),
+                inArray(roleAssignments.venueId, targetVenueIds)
+              )
+            );
+          const financeVenueIds = new Set<string>();
+          for (const a of assignments) {
+            if (
+              a.venueId &&
+              Array.isArray(a.permissions) &&
+              a.permissions.includes("finance.view")
+            ) {
+              financeVenueIds.add(a.venueId);
+            }
+          }
+          canViewRevenue = targetVenueIds.every((id) => financeVenueIds.has(id));
+        }
+      }
     }
 
     if (targetVenueIds.length === 0) {
@@ -117,16 +148,18 @@ export async function GET(req: Request) {
           completedCount: 0,
           cancelledCount: 0,
         },
-        revenue: {
-          grossBookingValuePaise: 0,
-          collectedOnlineFeesPaise: 0,
-          forfeitedFeesPaise: 0,
-          collectedAtVenuePaise: 0,
-          totalCollectedPaise: 0,
-          pendingCollectionPaise: 0,
-          pendingRefundsPaise: 0,
-          pendingRefundCount: 0,
-        },
+        revenue: canViewRevenue
+          ? {
+              grossBookingValuePaise: 0,
+              collectedOnlineFeesPaise: 0,
+              forfeitedFeesPaise: 0,
+              collectedAtVenuePaise: 0,
+              totalCollectedPaise: 0,
+              pendingCollectionPaise: 0,
+              pendingRefundsPaise: 0,
+              pendingRefundCount: 0,
+            }
+          : null,
         disputes: { openCount: 0 },
         commissionBalance: null,
       });
