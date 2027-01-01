@@ -10,22 +10,25 @@ export async function GET(req: Request) {
     const db = await getDb();
     const actor = await requireAdminActorAuth(req, db);
 
-    const assignments = await db
-      .select({
-        venueId: roleAssignments.venueId,
-        permissions: roleAssignments.permissions,
-        venueName: venues.name,
-        venueTimezone: venues.timezone,
-      })
-      .from(roleAssignments)
-      .innerJoin(venues, eq(roleAssignments.venueId, venues.id))
-      .where(
-        and(
-          eq(roleAssignments.adminUserId, actor.id),
-          eq(roleAssignments.role, "STAFF"),
-          eq(roleAssignments.isActive, true)
-        )
-      );
+    const assignments =
+      actor.role === "STAFF" || actor.role === "MANAGER"
+        ? await db
+            .select({
+              venueId: roleAssignments.venueId,
+              permissions: roleAssignments.permissions,
+              venueName: venues.name,
+              venueTimezone: venues.timezone,
+            })
+            .from(roleAssignments)
+            .innerJoin(venues, eq(roleAssignments.venueId, venues.id))
+            .where(
+              and(
+                eq(roleAssignments.adminUserId, actor.id),
+                eq(roleAssignments.role, actor.role),
+                eq(roleAssignments.isActive, true)
+              )
+            )
+        : [];
 
     return NextResponse.json({
       user: {
@@ -33,16 +36,13 @@ export async function GET(req: Request) {
         role: actor.role,
         email: actor.email,
         name: actor.name,
-        assignedVenues: assignments.map((a) => {
-          const perms = Array.isArray(a.permissions) ? a.permissions : [];
-          return {
-            ...a,
-            permissions:
-              perms.includes("bookings.view") && !perms.includes("bookings.approve")
-                ? [...perms, "bookings.approve"]
-                : perms,
-          };
-        }),
+        // Return exact stored permissions — NEVER implicitly inject bookings.approve
+        assignedVenues: assignments.map((a) => ({
+          ...a,
+          permissions: Array.isArray(a.permissions)
+            ? a.permissions.filter((p): p is string => typeof p === "string")
+            : [],
+        })),
       },
     });
   } catch (err) {

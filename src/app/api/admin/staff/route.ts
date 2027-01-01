@@ -124,17 +124,26 @@ export async function POST(req: Request) {
         });
 
       if (venueRow && (body.role === "STAFF" || body.role === "MANAGER")) {
+        // Approved Decision #2: bookings.approve is explicit opt-in for STAFF (default OFF).
+        const allowedPerms: readonly string[] =
+          body.role === "MANAGER" ? MANAGER_PERMISSIONS : STAFF_PERMISSIONS;
         const defaultPerms =
-          body.role === "MANAGER" ? [...MANAGER_PERMISSIONS] : [...STAFF_PERMISSIONS];
+          body.role === "MANAGER"
+            ? [...MANAGER_PERMISSIONS]
+            : STAFF_PERMISSIONS.filter((p) => p !== "bookings.approve");
+        const sanitizedPerms =
+          body.permissions && body.permissions.length > 0
+            ? Array.from(
+                new Set(body.permissions.filter((p) => allowedPerms.includes(p)))
+              )
+            : [];
         await tx.insert(roleAssignments).values({
           adminUserId: row!.id,
           ownerId: venueRow.ownerId,
           venueId: venueRow.id,
           role: body.role,
           permissions:
-            body.permissions && body.permissions.length > 0
-              ? body.permissions
-              : defaultPerms,
+            sanitizedPerms.length > 0 ? sanitizedPerms : defaultPerms,
           isActive: true,
           assignedByAdminId: admin.id,
         });

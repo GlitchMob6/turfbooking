@@ -83,6 +83,40 @@ const STATUS_BADGE: Record<string, string> = {
   PAYMENT_FAILED: "bg-rose-100 text-rose-700",
 };
 
+interface StaffVenueAssignment {
+  venueId: string | null;
+  permissions?: unknown;
+}
+
+/**
+ * Pure, fail-closed approval visibility helper.
+ * - OWNER and SUPER_ADMIN retain inherent approval visibility.
+ * - STAFF and MANAGER require explicit "bookings.approve" returned by the server
+ *   for the selected venue; absent/malformed/unavailable permissions fail closed.
+ */
+export function resolveCanApproveForVenue(params: {
+  role: string;
+  venueId: string;
+  assignedVenues: StaffVenueAssignment[] | null | undefined;
+}): boolean {
+  if (params.role === "OWNER" || params.role === "SUPER_ADMIN") {
+    return true;
+  }
+  if (params.role !== "STAFF" && params.role !== "MANAGER") {
+    return false;
+  }
+  if (!params.venueId || !Array.isArray(params.assignedVenues)) {
+    return false;
+  }
+  const assignment = params.assignedVenues.find(
+    (a) => a && typeof a === "object" && a.venueId === params.venueId
+  );
+  if (!assignment || !Array.isArray(assignment.permissions)) {
+    return false;
+  }
+  return assignment.permissions.includes("bookings.approve");
+}
+
 /**
  * Unified real-time Marketplace Ops & Booking Logs interface shared by
  * OWNER, MANAGER, and STAFF (all backed by live marketplace_bookings).
@@ -90,19 +124,19 @@ const STATUS_BADGE: Record<string, string> = {
 export function OwnerPortalClient({
   actorName,
   role,
+  initialAssignedVenues = null,
 }: {
   actorName: string;
   role: string;
+  initialAssignedVenues?: StaffVenueAssignment[] | null;
 }) {
   const router = useRouter();
-  const canApprove =
-    role === "OWNER" ||
-    role === "MANAGER" ||
-    role === "STAFF" ||
-    role === "SUPER_ADMIN";
 
   const [venues, setVenues] = useState<VenueRow[]>([]);
   const [venueId, setVenueId] = useState("");
+  const [assignedVenues, setAssignedVenues] = useState<
+    StaffVenueAssignment[] | null
+  >(initialAssignedVenues);
   const [bookings, setBookings] = useState<BookingRow[]>([]);
   const [balance, setBalance] = useState<CommissionBalance | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -114,6 +148,12 @@ export function OwnerPortalClient({
   const [alertsEnabled, setAlertsEnabled] = useState(false);
   const [newRequestAlert, setNewRequestAlert] = useState<string | null>(null);
   const knownPendingRef = useRef<Set<string> | null>(null);
+
+  const canApprove = resolveCanApproveForVenue({
+    role,
+    venueId,
+    assignedVenues,
+  });
 
   useEffect(() => {
     if (
@@ -230,6 +270,20 @@ export function OwnerPortalClient({
         if (fRes.ok && active) {
           const data = await fRes.json();
           setBalance(data.commissionBalance || null);
+        }
+      }
+      if (role === "STAFF" || role === "MANAGER") {
+        try {
+          const meRes = await fetch("/api/staff/me", { cache: "no-store" });
+          if (meRes.ok && active) {
+            const meData = await meRes.json();
+            const list = meData?.user?.assignedVenues;
+            setAssignedVenues(Array.isArray(list) ? list : null);
+          } else if (active) {
+            setAssignedVenues(null);
+          }
+        } catch {
+          if (active) setAssignedVenues(null);
         }
       }
     })();
